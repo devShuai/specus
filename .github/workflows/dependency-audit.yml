@@ -64,6 +64,7 @@ jobs:
         if: matrix.module == 'server'
         run: |
           mkdir -p implementations/go/server/web/static
+          cp apps/admin-web/public/specus-http-route-runtime.js implementations/go/server/web/static/
           printf '<!doctype html><title>ci-placeholder</title>\n' > implementations/go/server/web/static/index.html
 
       - name: Record the dependency set
@@ -79,7 +80,7 @@ jobs:
       - name: Scan for reachable vulnerabilities
         working-directory: implementations/go/${{ matrix.module }}
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck -format json ./... > "$RUNNER_TEMP/sca/go-${{ matrix.module }}-vulns.json" || true
           govulncheck ./...
 
