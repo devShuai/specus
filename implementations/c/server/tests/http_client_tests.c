@@ -21,7 +21,7 @@ typedef struct {
     int listener;
     const char *certificate_path;
     const char *private_key_path;
-    int handshake_ok;
+    size_t request_bytes;
     char request[4096];
 } https_fixture;
 
@@ -97,7 +97,7 @@ cleanup:
 static void *https_server_run(void *arg)
 {
     https_fixture *fixture = (https_fixture *)arg;
-    fixture->handshake_ok = 0;
+    fixture->request_bytes = 0;
     int client = accept(fixture->listener, NULL, NULL);
     if (client < 0) {
         return NULL;
@@ -110,9 +110,9 @@ static void *https_server_run(void *arg)
         && (ssl = SSL_new(context)) != NULL
         && SSL_set_fd(ssl, client) == 1
         && SSL_accept(ssl) == 1) {
-        fixture->handshake_ok = 1;
         int got = SSL_read(ssl, fixture->request, (int)sizeof(fixture->request) - 1);
         if (got > 0) {
+            fixture->request_bytes = (size_t)got;
             fixture->request[got] = '\0';
         }
         const char body[] = "{\"access_token\":\"verified\"}";
@@ -167,8 +167,7 @@ static int start_https_server(https_fixture *fixture, pthread_t *thread, int *po
 static int run_request(https_fixture *fixture,
                        const char *host,
                        const char *ca_path,
-                       int expected_success,
-                       int expected_handshake)
+                       int expected_success)
 {
     pthread_t thread;
     int port = 0;
@@ -186,7 +185,9 @@ static int run_request(https_fixture *fixture,
     int success = st_http_post_form(endpoint, "dXNlcjpwYXNz", "code=abc", &options, &status, &body) == 0;
     pthread_join(thread, NULL);
     close(fixture->listener);
-    int failed = success != expected_success || fixture->handshake_ok != expected_handshake;
+    // TLS backends can reject a certificate after the server's SSL_accept returns.
+    // What matters is that the client rejects it before sending any HTTP bytes.
+    int failed = success != expected_success || (!expected_success && fixture->request_bytes != 0);
     if (expected_success && (status != 200L || body == NULL
         || strstr(body, "verified") == NULL
         || strstr(fixture->request, "Authorization: Basic dXNlcjpwYXNz") == NULL
@@ -195,13 +196,12 @@ static int run_request(https_fixture *fixture,
     }
     if (failed) {
         fprintf(stderr,
-                "HTTPS request mismatch host=%s ca=%s success=%d/%d handshake=%d/%d status=%ld body=%s request=%s\n",
+                "HTTPS request mismatch host=%s ca=%s success=%d/%d request_bytes=%zu status=%ld body=%s request=%s\n",
                 host,
                 ca_path == NULL ? "system" : "fixture",
                 success,
                 expected_success,
-                fixture->handshake_ok,
-                expected_handshake,
+                fixture->request_bytes,
                 status,
                 body == NULL ? "(null)" : body,
                 fixture->request);
@@ -227,9 +227,9 @@ int main(void)
         .certificate_path = certificate_path,
         .private_key_path = private_key_path
     };
-    int failed = run_request(&fixture, "localhost", NULL, 0, 0) != 0
-        || run_request(&fixture, "localhost", certificate_path, 1, 1) != 0
-        || run_request(&fixture, "127.0.0.1", certificate_path, 0, 1) != 0;
+    int failed = run_request(&fixture, "localhost", NULL, 0) != 0
+        || run_request(&fixture, "localhost", certificate_path, 1) != 0
+        || run_request(&fixture, "127.0.0.1", certificate_path, 0) != 0;
     unlink(certificate_path);
     unlink(private_key_path);
     if (failed) {
