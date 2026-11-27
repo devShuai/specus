@@ -74,8 +74,11 @@ async function setup(hash, options = {}) {
     if (path === "/api/admin/peer-mesh/devices") return json([]);
     if (path === "/api/admin/peer-mesh/acls" || path === "/api/admin/peer-mesh/service-audit") return json([]);
     if (path === "/api/admin/peer-mesh/sessions") return json({ items: [], total: 0, totalPages: 1 });
-    if (path === "/api/admin/peer-mesh/service-sharing") return json({ deploymentEnabled: true, configuredEnabled: state.sharing,
-      effectiveEnabled: state.sharing, peerServiceDiscoveryVersion: 1, supportedApplications: ["http"], enabledServiceCount: 1, updatedAt: now });
+    if (path === "/api/admin/peer-mesh/service-sharing") {
+      if (method === "PUT" && body.mdnsImportEnabled !== undefined) state.mdns = body.mdnsImportEnabled;
+      return json({ deploymentEnabled: true, configuredEnabled: state.sharing, mdnsImportEnabled: !!state.mdns,
+        effectiveEnabled: state.sharing, peerServiceDiscoveryVersion: 1, supportedApplications: ["http"], enabledServiceCount: 1, updatedAt: now });
+    }
     if (path === "/api/admin/peer-mesh/services") return state.failServices
       ? route.fulfill({ status: 503, json: { error: "simulated directory failure" } })
       : json([{ id: 1, serviceId: "svc-1", clientId: 10, clientName: "UX-device", name: "UX-service", description: "", transport: "tcp",
@@ -101,7 +104,7 @@ async function selectDevice(page) {
   const select = page.locator("form").getByRole("button", { name: /客户端/ });
   if ((await select.innerText()).includes("UX-device")) return;
   await select.click();
-  await page.getByRole("option", { name: "UX-device", exact: true }).click();
+  await page.getByRole("listbox", { name: /^客户端/ }).getByRole("option", { name: "UX-device", exact: true }).click();
 }
 async function routeDraft(page, name) {
   await selectDevice(page);
@@ -119,6 +122,21 @@ async function noOverflow(page) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "page must fit viewport");
 }
 try {
+  const runtime = await browser.newPage();
+  await runtime.route("**/runtime-test", route => route.fulfill({ contentType: "text/html",
+    body: '<script>window.nativeSocket=WebSocket;window.fetch=async input=>String(input)</script>' +
+      '<script src="/specus-http-route-runtime.js" data-specus-prefix="/http/demo/web"></script>' }));
+  await runtime.goto(base + "/runtime-test");
+  const probe = await runtime.evaluate(async () => ({
+    constants: ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].map(k => WebSocket[k]),
+    samePrototype: WebSocket.prototype === window.nativeSocket.prototype,
+    prefixed: await fetch(location.origin + "//http/demo/web/api"),
+    external: await fetch("//cdn.example.test/image"),
+  }));
+  assert.deepEqual(probe, { constants: [0, 1, 2, 3], samePrototype: true,
+    prefixed: base + "/http/demo/web/api", external: "//cdn.example.test/image" });
+  await runtime.close();
+  pass("route runtime preserves native WebSocket constants and normalizes only same-origin paths");
   const onboarding = await setup("clients", { empty: true });
   const { page: p, state: s } = onboarding;
   await p.getByRole("heading", { name: "接入设备 → 发布第一个服务", exact: true }).waitFor();
@@ -182,6 +200,28 @@ try {
 
   const http = await setup("http-routes");
   const h = http.page, hs = http.state;
+  const filter = h.getByRole("button", { name: /筛选客户端/ });
+  const slow = Promise.withResolvers();
+  await h.route("**/api/admin/http-routes?clientId=10", async (route) => {
+    await slow.promise;
+    await route.fulfill({ json: [{ ...initialRoutes[0], route: "obsolete-filter" }] });
+  });
+  await filter.click();
+  const started = h.waitForRequest("**/api/admin/http-routes?clientId=10");
+  await h.getByRole("option", { name: "UX-device", exact: true }).click();
+  await started;
+  await filter.click();
+  const allRoutes = h.waitForResponse("**/api/admin/http-routes");
+  await h.getByRole("option", { name: "全部客户端", exact: true }).click();
+  await (await allRoutes).finished();
+  await h.getByRole("row").filter({ hasText: "public-app" }).waitFor();
+  const delivered = h.waitForResponse("**/api/admin/http-routes?clientId=10");
+  slow.resolve();
+  await (await delivered).finished();
+  await h.waitForLoadState("networkidle");
+  assert.equal(await h.getByRole("row").filter({ hasText: "obsolete-filter" }).count(), 0);
+  assert.equal(await h.getByRole("row").filter({ hasText: "public-app" }).count(), 1);
+  pass("a slow former client filter cannot replace the current route list");
   await h.getByRole("radio", { name: "受保护访问（用户名与密码）", exact: true }).waitFor();
   assert.equal(await h.getByRole("radio", { name: "受保护访问（用户名与密码）", exact: true }).isChecked(), true);
   assert.equal(hs.routes[1].authEnabled, false);
@@ -249,6 +289,16 @@ try {
   await peer.page.getByRole("tab", { name: "服务", exact: true }).click();
   const check = peer.page.getByRole("button", { name: "检查目录状态", exact: true });
   await check.waitFor();
+  const copyAddress = peer.page.getByRole("button", { name: "复制地址", exact: true });
+  assert.equal(await copyAddress.isEnabled(), true);
+  peer.state.failServices = true;
+  await peer.page.getByText("状态未知", { exact: true }).waitFor();
+  assert.equal(await copyAddress.isDisabled(), true);
+  assert.deepEqual(await peer.page.evaluate(() => window.__clipboardWrites), []);
+  peer.state.failServices = false;
+  await peer.page.getByRole("button", { name: "重新加载", exact: true }).click();
+  await until(() => copyAddress.isEnabled(), "copy enabled after fresh directory response");
+  pass("an unknown directory blocks stale address copying and recovery enables it");
   assert.equal(await peer.page.getByRole("button", { name: "测试可用性", exact: true }).count(), 0);
   await check.click();
   await until(async () => (await peer.page.locator("main").innerText()).includes("目录有效"), "directory result");
@@ -269,6 +319,24 @@ try {
   await until(async () => (await peer.page.locator("main").innerText()).includes("目录有效"), "directory recovered");
   assert.ok(!(await peer.page.locator("main").innerText()).includes("Peer 服务状态未知"));
   pass("directory check remains usable after failure and clears the stale error on recovery");
+  const stale = Promise.withResolvers();
+  const sharingUrl = "**/api/admin/peer-mesh/service-sharing";
+  const poll = peer.page.waitForRequest(sharingUrl);
+  await peer.page.route(sharingUrl, async route => {
+    await stale.promise;
+    await route.fulfill({ json: { deploymentEnabled: true, configuredEnabled: true,
+      effectiveEnabled: true, mdnsImportEnabled: false, enabledServiceCount: 1 } });
+  }, { times: 1 });
+  await poll;
+  const mdns = peer.page.getByRole("switch", { name: "允许 mDNS 候选导入" });
+  await mdns.press("Space");
+  await until(() => mdns.isChecked(), "mDNS change saved during an older poll");
+  const oldPoll = peer.page.waitForResponse(sharingUrl);
+  stale.resolve();
+  await (await oldPoll).finished();
+  await peer.page.waitForLoadState("networkidle");
+  assert.equal(await mdns.isChecked(), true);
+  pass("a directory poll started before a mutation cannot overwrite the saved settings");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
   console.log(`PASS ${checks.length} product browser checks; no page errors or unexpected network requests`);

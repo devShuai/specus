@@ -76,7 +76,13 @@ export function PeerMeshServicesTab({
   const [deletingServices, setDeletingServices] = useState<Set<number>>(new Set());
   const [savingService, setSavingService] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const loadInFlight = useRef<Promise<void> | null>(null);
+  type Directory = { services: PeerMeshSharedService[]; sharing: PeerMeshServiceSharing };
+  const loadInFlight = useRef<Promise<Directory | null> | null>(null);
+  const directoryGeneration = useRef(0);
+  const invalidateDirectory = useCallback(() => {
+    ++directoryGeneration.current;
+    loadInFlight.current = null;
+  }, []);
   const operationLocks = useRef(new PeerMeshOperationLocks());
   const [confirm, setConfirm] = useState<{
     title: string;
@@ -99,13 +105,14 @@ export function PeerMeshServicesTab({
     allowedClientIds: [] as string[],
   });
 
-  const load = useCallback((silent = false): Promise<void> => {
+  const load = useCallback((silent = false): Promise<Directory | null> => {
     if (loadInFlight.current) {
       return loadInFlight.current;
     }
     if (!silent) {
       setLoading(true);
     }
+    const generation = directoryGeneration.current;
     const pending = (async () => {
       try {
         const [nextSharing, nextServices, nextAudits] = await Promise.all([
@@ -113,17 +120,21 @@ export function PeerMeshServicesTab({
           adminApi.listPeerMeshServices(),
           adminApi.listPeerMeshServiceAudit().catch(() => []),
         ]);
+        if (generation !== directoryGeneration.current) return null;
         setSharing(nextSharing);
         setServices(nextServices);
         setAudits(nextAudits);
         setLoadError(null);
+        return { sharing: nextSharing, services: nextServices };
       } catch (error) {
+        if (generation !== directoryGeneration.current) return null;
         setLoadError(error instanceof Error ? error.message : "无法读取 Peer 服务状态");
         if (!silent) {
           notifyError(error, "加载 Peer 服务失败");
         }
+        return null;
       } finally {
-        if (!silent) {
+        if (generation === directoryGeneration.current) {
           setLoading(false);
         }
       }
@@ -140,8 +151,11 @@ export function PeerMeshServicesTab({
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => void load(true), 5_000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    return () => {
+      window.clearInterval(timer);
+      invalidateDirectory();
+    };
+  }, [load, invalidateDirectory]);
 
   const grouped = useMemo(
     () => groupPeerMeshServices(services, Boolean(sharing?.effectiveEnabled)),
@@ -169,6 +183,7 @@ export function PeerMeshServicesTab({
         setUpdatingShare(true);
         try {
           const next = await adminApi.updatePeerMeshServiceSharing(enabled);
+          invalidateDirectory();
           setSharing(next);
           if (!enabled) {
             setServices((items) => items.map((item) => ({ ...item, instances: [] })));
@@ -217,6 +232,7 @@ export function PeerMeshServicesTab({
       const saved = editingId == null
         ? await adminApi.createPeerMeshService(mutation)
         : await adminApi.updatePeerMeshService(editingId, mutation);
+      invalidateDirectory();
       setServices((items) => [saved, ...items.filter((item) => item.id !== saved.id)]);
       setEditingId(null);
       notify(editingId == null ? "服务已创建（默认关闭）" : "服务设置已保存");
@@ -237,6 +253,7 @@ export function PeerMeshServicesTab({
     setImporting(true);
     try {
       const result = await adminApi.importPeerMeshServices(clientId, "mdns");
+      invalidateDirectory();
       setServices((items) => {
         const next = [...result.services, ...items];
         const seen = new Set<number>();
@@ -265,6 +282,7 @@ export function PeerMeshServicesTab({
     setImporting(true);
     try {
       const result = await adminApi.importPeerMeshServices(clientId, "tcp-http");
+      invalidateDirectory();
       setServices((items) => {
         const next = [...result.services, ...items];
         const seen = new Set<number>();
@@ -293,6 +311,7 @@ export function PeerMeshServicesTab({
     setServices((items) => items.map((item) => (item.id === service.id ? { ...item, enabled } : item)));
     try {
       const updated = await adminApi.updatePeerMeshService(service.id, { enabled });
+      invalidateDirectory();
       setServices((items) => items.map((item) => (item.id === updated.id ? updated : item)));
       setSharing((current) => current == null ? current : {
         ...current,
@@ -340,6 +359,7 @@ export function PeerMeshServicesTab({
         setDeletingServices((current) => new Set(current).add(service.id));
         try {
           await adminApi.deletePeerMeshService(service.id);
+          invalidateDirectory();
           setServices((items) => items.filter((item) => item.id !== service.id));
           notify("服务已删除");
         } catch (error) {
@@ -357,9 +377,14 @@ export function PeerMeshServicesTab({
     });
   };
 
+  const canCopyAddress = (row: PeerMeshServiceInstanceRow) =>
+    loadError === null && !updatingShare && !updatingServices.has(row.service.id) &&
+    !deletingServices.has(row.service.id) && !testingInstances.has(row.key) &&
+    row.availability.available && Boolean(row.service.publishedAddress);
+
   const copyAddress = async (row: PeerMeshServiceInstanceRow) => {
-    if (!row.availability.available || !row.service.publishedAddress) {
-      notifyError(new Error(row.availability.reason), "复制地址失败");
+    if (!canCopyAddress(row)) {
+      notifyError(new Error(loadError ?? row.availability.reason), "复制地址失败");
       return;
     }
     // Copying the address is how a Peer service is opened: it counts for 「最近打开」 once copied.
@@ -374,10 +399,11 @@ export function PeerMeshServicesTab({
     }
     setTestingInstances((current) => new Set(current).add(row.key));
     try {
-      const [latest, latestSharing] = await Promise.all([adminApi.listPeerMeshServices(), adminApi.peerMeshServiceSharing()]);
-      setServices(latest);
-      setSharing(latestSharing);
-      setLoadError(null);
+      const generation = directoryGeneration.current;
+      const snapshot = await load(true);
+      if (generation !== directoryGeneration.current) return;
+      if (!snapshot) throw new Error("无法读取 Peer 服务状态");
+      const { services: latest, sharing: latestSharing } = snapshot;
       const service = latest.find((item) => item.id === row.service.id);
       const instance = service?.instances?.find((item) =>
         item.publisherSessionId === row.instance?.publisherSessionId) ?? null;
@@ -390,7 +416,6 @@ export function PeerMeshServicesTab({
       } }));
       notify(`目录检查：${availability.available ? "目录有效，目标连通性未检测" : availability.reason}`, availability.available ? undefined : "error");
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "无法读取 Peer 服务状态");
       setDirectoryChecks((current) => ({ ...current, [row.key]: { checkedAt: new Date().toISOString(), result: "检查失败，状态未知", detail: "读不到后台：检查网络后重新检查；本次没有验证目标连通性。" } }));
       notifyError(error, "目录检查失败");
     } finally {
@@ -419,6 +444,7 @@ export function PeerMeshServicesTab({
     setUpdatingShare(true);
     try {
       const next = await adminApi.updatePeerMeshServiceSharing(undefined, enabled);
+      invalidateDirectory();
       setSharing(next);
       notify(enabled ? "已允许 mDNS 候选导入" : "已关闭 mDNS 候选导入");
     } catch (error) {
@@ -687,9 +713,9 @@ export function PeerMeshServicesTab({
                                 <Button
                                   size="sm"
                                   variant="flat"
-                                  title={row.availability.available ? "复制当前发布地址" : row.availability.reason}
+                                  title={loadError != null ? "服务状态未知，请重新加载" : row.availability.available ? "复制当前发布地址" : row.availability.reason}
                                   startContent={<Icon name="copy" size={14} />}
-                                  isDisabled={rowBusy || !row.availability.available}
+                                  isDisabled={!canCopyAddress(row)}
                                   onPress={() => void copyAddress(row)}
                                 >
                                   复制地址

@@ -47,7 +47,10 @@ export function HttpRoutesPanel() {
   const { clients, loading: clientsLoading, error: clientsError, reload: reloadClients } = useClients();
   const [routes, setRoutes] = useState<HttpRoute[]>([]);
   const [routesLoading, setRoutesLoading] = useState(true);
+  const [routesFailed, setRoutesFailed] = useState(false);
   const [filterClientId, setFilterClientId] = useState("");
+  const currentFilter = useRef("");
+  const listGeneration = useRef(0);
   const [createClientId, setCreateClientId] = useState("");
   const [route, setRoute] = useState("");
   const [targetBaseUrl, setTargetBaseUrl] = useState("");
@@ -68,18 +71,26 @@ export function HttpRoutesPanel() {
   const connectivityChecks = useRouteConnectivityChecks();
 
   const load = useCallback(async () => {
+    const generation = ++listGeneration.current;
     setRoutesLoading(true);
     try {
-      setRoutes(await adminApi.listHttpRoutes(filterClientId ? Number(filterClientId) : undefined));
+      const next = await adminApi.listHttpRoutes(currentFilter.current ? Number(currentFilter.current) : undefined);
+      if (generation !== listGeneration.current) return;
+      setRoutes(next);
+      setRoutesFailed(false);
     } catch (error) {
+      if (generation !== listGeneration.current) return;
+      setRoutes([]);
+      setRoutesFailed(true);
       notifyError(error, "加载 HTTP 路由失败");
     } finally {
-      setRoutesLoading(false);
+      if (generation === listGeneration.current) setRoutesLoading(false);
     }
-  }, [filterClientId]);
+  }, []);
 
   useEffect(() => {
     void load();
+    return () => { ++listGeneration.current; };
   }, [load]);
 
   const refresh = useCallback(async () => {
@@ -213,7 +224,9 @@ export function HttpRoutesPanel() {
   // Hide route rows until the client lookup is ready so a fast route response
   // cannot briefly turn every association into "状态未知".
   const displayedRoutes = loading ? [] : pagedRoutes;
-  const routesEmpty = filterClientId ? (
+  const routesEmpty = routesFailed ? (
+    <Empty icon="globe" title="路由列表读取失败" description="请点击刷新重试；当前无法确定有哪些路由。" />
+  ) : filterClientId ? (
     <Empty icon="filter" title="这台客户端还没有路由" description="换一台客户端，或在筛选里选“全部客户端”。" />
   ) : (
     <Empty icon="globe" title="还没有 HTTP 路由" description="在上面发布一个服务后，就能通过访问链接打开内网应用。" />
@@ -368,9 +381,14 @@ export function HttpRoutesPanel() {
             classNames={{ trigger: "acc-filter-trigger" }}
             aria-label="筛选客户端"
             size="sm"
-            items={[{ id: "", clientName: "全部客户端" }, ...clients.map((c) => ({ id: String(c.id), clientName: c.clientName }))]}
-            selectedKeys={filterClientId ? [filterClientId] : [""]}
-            onChange={(event) => setFilterClientId(event.target.value)}
+            items={[{ id: "all", clientName: "全部客户端" }, ...clients.map((c) => ({ id: String(c.id), clientName: c.clientName }))]}
+            selectedKeys={[filterClientId || "all"]}
+            onChange={(event) => {
+              currentFilter.current = event.target.value === "all" ? "" : event.target.value;
+              setFilterClientId(currentFilter.current);
+              setPage(1);
+              void load();
+            }}
           >
             {(item) => <SelectItem key={item.id}>{item.clientName}</SelectItem>}
           </Select>
