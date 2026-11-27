@@ -10,8 +10,8 @@ namespace Specus.Client.Tests;
 /// <summary>
 /// Binding egress sockets to IPv6 targets (protocol/spec/peer-egress.md, IPv6 数据面, 出站 socket): the
 /// choice and the option encodings from synthetic tables on every platform, and on Windows and macOS
-/// the real IPv6 table and real sockets to ::1. The choice and the encodings are not in
-/// peer-egress-socket-binding-v1.json yet.
+/// the real IPv6 table and real sockets to ::1. These complement the shared selection cases in
+/// peer-egress-socket-binding-v1.json.
 /// </summary>
 public partial class PeerEgressSocketBinderTests
 {

@@ -15,6 +15,39 @@
   "select": {
     "cases": [
       {
+        "name": "ipv6-ignore-tunnel-and-other-family",
+        "routes": [
+          {"prefix": "0.0.0.0/0", "interface": "v4", "metric": 0, "usable": true},
+          {"prefix": "::/0", "interface": "v6", "metric": 1, "usable": true},
+          {"prefix": "2001:db8::/32", "interface": "uplink", "metric": 50, "usable": true},
+          {"prefix": "2001:db8:1::/48", "interface": "mesh", "metric": 0, "usable": true}
+        ],
+        "tunnel": "mesh",
+        "destination": "2001:db8:1::9",
+        "expect": {"interface": "uplink"}
+      },
+      {
+        "name": "ipv6-refuse-without-usable-non-tunnel-route",
+        "routes": [
+          {"prefix": "::/0", "interface": "mesh", "metric": 0, "usable": true},
+          {"prefix": "::/0", "interface": "down", "metric": 1, "usable": false},
+          {"prefix": "0.0.0.0/0", "interface": "v4", "metric": 1, "usable": true}
+        ],
+        "tunnel": "mesh",
+        "destination": "2001:db8::9",
+        "expect": {"interface": null}
+      },
+      {
+        "name": "ipv6-mapped-address-is-not-a-native-v6-target",
+        "routes": [
+          {"prefix": "::/0", "interface": "v6", "metric": 1, "usable": true},
+          {"prefix": "0.0.0.0/0", "interface": "v4", "metric": 1, "usable": true}
+        ],
+        "tunnel": "",
+        "destination": "::ffff:192.0.2.1",
+        "expect": {"interface": null}
+      },
+      {
         "name": "default-only",
         "note": "The common case: one physical default route and nothing else.",
         "routes": [

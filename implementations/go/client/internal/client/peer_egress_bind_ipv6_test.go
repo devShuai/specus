@@ -9,8 +9,8 @@ import (
 )
 
 // Binding egress sockets to IPv6 targets (protocol/spec/peer-egress.md, IPv6 数据面, 出站 socket), from
-// synthetic tables on every platform. The choice and the option encodings are not in
-// peer-egress-socket-binding-v1.json yet; the real-table and real-socket halves are in
+// synthetic tables on every platform. These tests complement the shared selection vectors
+// with platform-specific encodings; the real-table and real-socket halves are in
 // peer_egress_bind_windows_test.go and peer_egress_bind_socket_test.go.
 
 // The IPv6 choice follows the IPv4 rules -- longest prefix, then metric, then the route listed

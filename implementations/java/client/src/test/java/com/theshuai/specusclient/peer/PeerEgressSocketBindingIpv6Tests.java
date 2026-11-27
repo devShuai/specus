@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Binding egress sockets to IPv6 targets ({@code protocol/spec/peer-egress.md}, IPv6 数据面, 出站
- * socket), from synthetic tables on every platform. The choice and the option encodings are not in
- * {@code peer-egress-socket-binding-v1.json} yet; the real-table and real-socket halves are in
+ * socket), from synthetic tables on every platform. These tests complement the shared selection
+ * vectors with platform-specific encodings; the real-table and real-socket halves are in
  * {@link PeerEgressSocketBinderTests}.
  */
 class PeerEgressSocketBindingIpv6Tests {
