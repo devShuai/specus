@@ -605,12 +605,14 @@ check(macos["tunNeedsAddress"]["withoutAddress"]["stderr"].strip()
 # to still be the thing deciding at least one case.
 
 def binding_select(routes, tunnel, destination):
-    address = ipaddress.IPv4Address(destination)
+    address = ipaddress.ip_address(destination)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return None
     best, best_key = None, None
     for candidate in routes:
         if not candidate["usable"] or (tunnel and candidate["interface"] == tunnel):
             continue
-        network = ipaddress.IPv4Network(candidate["prefix"])
+        network = ipaddress.ip_network(candidate["prefix"])
         if address in network:
             key = (network.prefixlen, -candidate["metric"])
             if best_key is None or key > best_key:

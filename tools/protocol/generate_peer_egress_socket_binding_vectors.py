@@ -6,7 +6,7 @@ send the forwarded traffic back into the mesh. So on Windows and macOS the socke
 interface the operating system would have used had the tunnel's routes not been there:
 IP_UNICAST_IF on Windows, IP_BOUND_IF on macOS.
 
-Choosing that interface is a longest-prefix match over the IPv4 routing table with the tunnel's own
+Choosing that interface is a longest-prefix match in the destination family with the tunnel's own
 interface left out, which is what this file pins. Three things about it were measured rather than
 assumed, on Windows 11 (build 26200). The macOS side of the first one is not sampled here; the macOS
 CI job asserts it against a real socket instead.
@@ -73,7 +73,9 @@ def select_route(routes, tunnel, destination, owned=()):
     usable, routes on the tunnel's own interface, and routes whose prefix this feature owns are not
     candidates. The tunnel is compared by exact equality: utun30 is not utun3.
     """
-    address = ipaddress.IPv4Address(destination)
+    address = ipaddress.ip_address(destination)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return None
     owned = set(owned)
     best = None
     best_key = None
@@ -84,7 +86,7 @@ def select_route(routes, tunnel, destination, owned=()):
             continue
         if route["prefix"] in owned:
             continue
-        network = ipaddress.IPv4Network(route["prefix"])
+        network = ipaddress.ip_network(route["prefix"])
         if address not in network:
             continue
         key = (network.prefixlen, -route["metric"])
@@ -119,6 +121,26 @@ def route(prefix, interface, metric=0, usable=True, gateway=""):
 
 
 SELECT_CASES = [
+    {
+        "name": "ipv6-ignore-tunnel-and-other-family",
+        "routes": [route("0.0.0.0/0", "v4"), route("::/0", "v6", 1),
+                   route("2001:db8::/32", "uplink", 50), route("2001:db8:1::/48", "mesh")],
+        "tunnel": "mesh",
+        "destination": "2001:db8:1::9",
+    },
+    {
+        "name": "ipv6-refuse-without-usable-non-tunnel-route",
+        "routes": [route("::/0", "mesh"), route("::/0", "down", 1, usable=False),
+                   route("0.0.0.0/0", "v4", 1)],
+        "tunnel": "mesh",
+        "destination": "2001:db8::9",
+    },
+    {
+        "name": "ipv6-mapped-address-is-not-a-native-v6-target",
+        "routes": [route("::/0", "v6", 1), route("0.0.0.0/0", "v4", 1)],
+        "tunnel": "",
+        "destination": "::ffff:192.0.2.1",
+    },
     {
         "name": "default-only",
         "note": "The common case: one physical default route and nothing else.",
