@@ -7,6 +7,17 @@ namespace Specus.IntegrationTests;
 public sealed class ResponseRewriterTests
 {
     [Fact]
+    public async Task SharedRouteRuntimeIsServedFromTheWebRoot()
+    {
+        await using var server = await TestServerFixture.StartAsync();
+        using var client = server.CreateClient();
+        using var response = await client.GetAsync("/specus-http-route-runtime.js?v=5");
+        response.EnsureSuccessStatusCode();
+        Assert.Contains("javascript", response.Content.Headers.ContentType?.MediaType ?? "");
+        Assert.Contains("data-specus-prefix", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public void RuntimePolyfillCoversJavaNavigationAndStreamingHooks()
     {
         var body = Encoding.UTF8.GetBytes("<html><head></head><body><img src=\"/img/logo.png\"></body></html>");

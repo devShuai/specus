@@ -11,19 +11,19 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);wwwroot\**\*</DefaultItemExcludes>
   </PropertyGroup>
 
-  <Target Name="BuildAndSyncAdminWeb" BeforeTargets="ResolveStaticWebAssetsInputs;AssignTargetPaths" Condition="'$(SpecusServerWebSkip)' != 'true' and '$(DesignTimeBuild)' != 'true'">
-    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)..\..\..\..\..\apps\admin-web" Command="npm run deploy:csharp" />
+  <Target Name="BuildAndSyncAdminWeb" BeforeTargets="ResolveStaticWebAssetsInputs;AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)..\..\..\..\..\apps\admin-web" Command="npm run deploy:csharp" Condition="'$(SpecusServerWebSkip)' != 'true'" />
+    <!-- The development manifest needs a physical web root even without the admin SPA. -->
+    <Copy SourceFiles="../../../../../apps/admin-web/public/specus-http-route-runtime.js"
+          DestinationFolder="wwwroot" SkipUnchangedFiles="true" Condition="'$(SpecusServerWebSkip)' == 'true'" />
     <ItemGroup>
       <Content Remove="wwwroot\**\*" />
-      <Content Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(SpecusServerWebSkip)' != 'true'" />
+      <Content Include="wwwroot/specus-http-route-runtime.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(SpecusServerWebSkip)' == 'true'" />
     </ItemGroup>
   </Target>
 
   <ItemGroup>
-    <!-- Rewritten upstream pages need the runtime even when building without the admin SPA. -->
-    <Content Include="../../../../../apps/admin-web/public/specus-http-route-runtime.js"
-             Link="wwwroot/specus-http-route-runtime.js" CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" Condition="'$(SpecusServerWebSkip)' == 'true'" />
     <PackageReference Include="MailKit" Version="4.17.0" />
     <!-- MailKit -> MimeKit permits Pkcs 10.0.0. Pin the CVE-2026-84008 patched
          runtime asset instead of suppressing NU1903 (GHSA-846f-f764-76mx). -->

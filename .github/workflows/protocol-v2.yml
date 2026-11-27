@@ -110,7 +110,7 @@ jobs:
           dotnet test
           implementations/csharp/server/tests/Specus.IntegrationTests/Specus.IntegrationTests.csproj
           -p:SpecusServerWebSkip=true
-          --filter "FullyQualifiedName~PublicTransferCoordinationRedisTests|FullyQualifiedName~PublicTransferClusterFrameTests|FullyQualifiedName~PublicTransferClusterFaultToleranceTests"
+          --filter "FullyQualifiedName~PublicTransferCoordinationRedisTests|FullyQualifiedName~PublicTransferClusterFrameTests|FullyQualifiedName~PublicTransferClusterFaultToleranceTests|FullyQualifiedName~ResponseRewriterTests.SharedRouteRuntimeIsServedFromTheWebRoot"
           --verbosity minimal
 
   go-server:
