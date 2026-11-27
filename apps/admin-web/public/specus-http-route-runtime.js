@@ -36,11 +36,16 @@
       var base = "";
       if (value.charAt(0) !== "/") {
         if (!parts) return null;
-        if (value.indexOf(parts.http) === 0) base = parts.http;
-        else if (value.indexOf(parts.ws) === 0) base = parts.ws;
-        else return null;
-        path = value.slice(base.length);
-        if (!path || path.charAt(0) !== "/") return null;
+        // Parse the authority, but retain the raw path/query/fragment for application URLs.
+        var absolute = /^(?:https?|wss?):\/\/[^/\\?#]+/i.exec(value);
+        if (!absolute) return null;
+        var authority;
+        try { authority = new URL(absolute[0]); } catch (ignored) { return null; }
+        base = authority.origin;
+        if (authority.username || authority.password || (base !== parts.http && base !== parts.ws)) return null;
+        path = value.slice(absolute[0].length);
+        if (path.charAt(0) === "\\") return null;
+        if (path.charAt(0) !== "/") path = "/" + path;
       }
       path = normalizePath(path, base);
       return path ? { base: base, path: path } : null;
@@ -70,7 +75,7 @@
       var local = localUrlParts(value);
       if (!local) return value;
       var rewritten = hasTunnelPrefix(local.path)
-        ? value
+        ? local.base + local.path
         : local.base + P + local.path;
       return encodeRawQueryBraces(rewritten);
     }
@@ -559,17 +564,13 @@
     }
 
     if (typeof WebSocket === "function") {
-      var OriginalWebSocket = WebSocket;
-      window.WebSocket = function (url, protocols) {
-        try {
-          var href = hrefOf(url);
-          if (href) url = rewriteUrl(href);
-        } catch (ignored) {}
-        return protocols === undefined
-          ? new OriginalWebSocket(url)
-          : new OriginalWebSocket(url, protocols);
-      };
-      window.WebSocket.prototype = OriginalWebSocket.prototype;
+      window.WebSocket = new Proxy(WebSocket, {
+        construct: function (target, args, newTarget) {
+          var href = hrefOf(args[0]);
+          if (href) args[0] = rewriteUrl(href);
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
     }
   } catch (error) {
     if (typeof console !== "undefined" && console && console.warn) {

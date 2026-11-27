@@ -23,24 +23,8 @@ func TestResponseRewriterRewritesHTMLPaths(t *testing.T) {
 		!strings.Contains(text, `/http/Demo%20client/web/b.png 2x`) {
 		t.Fatalf("srcset was not rewritten: %s", text)
 	}
-	if !strings.Contains(text, "<script>(function(){try{") {
-		t.Fatalf("runtime polyfill missing: %s", text)
-	}
-	for _, expected := range []string{
-		"wrapHistory('pushState')",
-		"wrapHistory('replaceState')",
-		"window.EventSource=function",
-		"window.WebSocket=function",
-		"function wrapAttr(",
-		"HTMLScriptElement",
-		"function hrefOf(",
-		"function rewriteInput(",
-		"loc.ws",
-		"location.origin",
-	} {
-		if !strings.Contains(text, expected) {
-			t.Fatalf("runtime polyfill missing %q: %s", expected, text)
-		}
+	if !strings.Contains(text, `<script src="/specus-http-route-runtime.js?v=5" data-specus-prefix="/http/Demo%20client/web"></script>`) || strings.Contains(text, "<script>") {
+		t.Fatal("expected the shared external runtime with the encoded route prefix")
 	}
 }
 

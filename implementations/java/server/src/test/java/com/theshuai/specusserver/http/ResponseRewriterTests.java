@@ -32,7 +32,7 @@ class ResponseRewriterTests {
         assertTrue(text.contains("src=\"/http/Demo client/dsh/img/logo.png\""));
         assertTrue(text.contains("src=\"//cdn.example.com/logo.png\""));
         assertTrue(text.contains("src=\"https://cdn.example.com/external.png\""));
-        assertTrue(text.contains("<script src=\"/specus-http-route-runtime.js?v=4\""
+        assertTrue(text.contains("<script src=\"/specus-http-route-runtime.js?v=5\""
                 + " data-specus-prefix=\"/http/Demo client/dsh\"></script>"));
         assertFalse(text.contains("<script>"));
         assertFalse(text.contains("specus polyfill failed"));
@@ -127,6 +127,7 @@ class ResponseRewriterTests {
                 EventSource.prototype={};
                 global.WebSocket=function(url){global.openedWebSocket=url;};
                 WebSocket.prototype={};
+                Object.defineProperty(WebSocket, 'OPEN', {value:1});
                 """ + polyfill + """
                 function expect(actual,expected,label){
                   if(actual!==expected)throw new Error(label+': expected '+expected+', got '+actual);
@@ -153,6 +154,12 @@ class ResponseRewriterTests {
                 expect(global.openedXhr,'/http/client-a/dsm/page#section?template={0}','fragment query marker');
                 fetch(new URL('/api/items',location.origin));
                 expect(global.openedFetch,'https://specus.devshuai.com/http/client-a/dsm/api/items','fetch URL object');
+                fetch('https://SPECUS.devshuai.com:443/api');
+                expect(global.openedFetch,location.origin+'/http/client-a/dsm/api','explicit default port');
+                fetch(location.origin+'//http/client-a/dsm/api?q={a}#keep-{b}');
+                expect(global.openedFetch,location.origin+'/http/client-a/dsm/api?q=%7Ba%7D#keep-{b}','duplicate slash before prefix');
+                fetch('https://specus.devshuai.com:444/api');
+                expect(global.openedFetch,'https://specus.devshuai.com:444/api','other port');
                 fetch(new URL('/http/client-a/dsm/webapi/entry.cgi?path=icon_{0}.png',location.origin));
                 expect(global.openedFetch,'https://specus.devshuai.com/http/client-a/dsm/webapi/entry.cgi?path=icon_%7B0%7D.png','fetch prefixed query braces');
                 history.pushState({},'', '/dashboard');
@@ -204,6 +211,10 @@ class ResponseRewriterTests {
                 expect(global.openedWebSocket,'wss://specus.devshuai.com/http/client-a/dsm/synoscgi.sock/socket.io/?EIO=3&channel=%7B0%7D','WebSocket double slash and query braces');
                 new WebSocket('wss://socket.example.com/socket');
                 expect(global.openedWebSocket,'wss://socket.example.com/socket','cross-origin WebSocket');
+                expect(WebSocket.OPEN,1,'native WebSocket state constant');
+                class AppSocket extends WebSocket {}
+                expect(new AppSocket('wss://specus.devshuai.com:443/events') instanceof AppSocket,true,'WebSocket subclass');
+                expect(global.openedWebSocket,'wss://specus.devshuai.com/http/client-a/dsm/events','WebSocket default port');
                 """;
         Process process = new ProcessBuilder("node", "-")
                 .redirectErrorStream(true)

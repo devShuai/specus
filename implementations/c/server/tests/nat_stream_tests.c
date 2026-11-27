@@ -1173,7 +1173,7 @@ static int check_http_path_rewrite(test_server *server, client_pair *pair)
     char script[512];
     snprintf(rewritten, sizeof(rewritten), "src=\"/http/%s/%s/img/logo.png\"", pair->runtime.client_name, ROUTE);
     snprintf(script, sizeof(script),
-             "<script src=\"/specus-http-route-runtime.js?v=4\" data-specus-prefix=\"/http/%s/%s\"></script>",
+             "<script src=\"/specus-http-route-runtime.js?v=5\" data-specus-prefix=\"/http/%s/%s\"></script>",
              pair->runtime.client_name, ROUTE);
     int ok = response.eof && response.status == 200 && strstr(response.head, rewritten) != NULL
         && strstr(response.head, "src=\"//cdn.example.com/logo.png\"") != NULL

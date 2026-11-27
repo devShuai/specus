@@ -79,6 +79,7 @@ jobs:
       - name: Build the server and the Go client
         run: |
           mkdir -p implementations/go/server/web/static
+          cp apps/admin-web/public/specus-http-route-runtime.js implementations/go/server/web/static/
           if [ ! -e implementations/go/server/web/static/index.html ]; then
             echo '<!doctype html><title>lab</title>' > implementations/go/server/web/static/index.html
           fi

@@ -43,7 +43,7 @@ public class ResponseRewriter {
 
     /** 隧道前缀模版：/http/{clientName}/{route} */
     private static final String PREFIX_TEMPLATE = "/http/%s/%s";
-    private static final String RUNTIME_POLYFILL_SRC = "/specus-http-route-runtime.js?v=4";
+    private static final String RUNTIME_POLYFILL_SRC = "/specus-http-route-runtime.js?v=5";
 
     /**
      * HTML 属性改写：href / src / action / data-href / data-src / poster / background 等以单个 / 开头的值

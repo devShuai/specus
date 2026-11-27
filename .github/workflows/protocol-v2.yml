@@ -87,6 +87,7 @@ jobs:
         if: matrix.runtime == 'go'
         run: |
           mkdir -p implementations/go/server/web/static
+          cp apps/admin-web/public/specus-http-route-runtime.js implementations/go/server/web/static/
           printf '<!doctype html><title>ci-placeholder</title>\n' > implementations/go/server/web/static/index.html
 
       - name: Test Go cluster protocol

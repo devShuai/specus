@@ -8236,7 +8236,7 @@ int main(void)
         || contains((const char *)rewrite_response.body, "/http/C managed 2/api//cdn")
         || contains((const char *)rewrite_response.body, "/http/C managed 2/apihttps")
         || !contains((const char *)rewrite_response.body,
-                     "<script src=\"/specus-http-route-runtime.js?v=4\" "
+                     "<script src=\"/specus-http-route-runtime.js?v=5\" "
                      "data-specus-prefix=\"/http/C managed 2/api\"></script>")
         || contains((const char *)rewrite_response.body, "<script>")
         || contains((const char *)rewrite_response.body, "specus polyfill failed")
@@ -8987,7 +8987,7 @@ int main(void)
         return 1;
     }
     if (st_admin_resolve_static_path("../../../../apps/admin-web/public",
-                                     "/specus-http-route-runtime.js?v=4",
+                                     "/specus-http-route-runtime.js?v=5",
                                      path,
                                      sizeof(path),
                                      &content_type) != 0

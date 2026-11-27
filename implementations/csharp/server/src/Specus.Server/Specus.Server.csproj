@@ -20,6 +20,10 @@
   </Target>
 
   <ItemGroup>
+    <!-- Rewritten upstream pages need the runtime even when building without the admin SPA. -->
+    <Content Include="../../../../../apps/admin-web/public/specus-http-route-runtime.js"
+             Link="wwwroot/specus-http-route-runtime.js" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" Condition="'$(SpecusServerWebSkip)' == 'true'" />
     <PackageReference Include="MailKit" Version="4.17.0" />
     <!-- MailKit -> MimeKit permits Pkcs 10.0.0. Pin the CVE-2026-84008 patched
          runtime asset instead of suppressing NU1903 (GHSA-846f-f764-76mx). -->

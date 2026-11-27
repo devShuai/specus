@@ -15197,7 +15197,7 @@ static char *admin_build_polyfill_script(const char *prefix)
     st_admin_string_builder builder = {0};
     int rc = admin_sb_appendf(
         &builder,
-        "<script src=\"/specus-http-route-runtime.js?v=4\" data-specus-prefix=\"%s\"></script>",
+        "<script src=\"/specus-http-route-runtime.js?v=5\" data-specus-prefix=\"%s\"></script>",
         escaped);
     free(escaped);
     if (rc != 0) {
