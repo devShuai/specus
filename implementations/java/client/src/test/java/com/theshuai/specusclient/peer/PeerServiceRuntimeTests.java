@@ -349,21 +349,31 @@ class PeerServiceRuntimeTests {
         }
     }
 
+    // macOS assigns these two IPv6 addresses to lo0 without privileged IPv4 aliases.
+    private record Loopbacks(String bridge, String allowed, String denied) {
+        static Loopbacks local() {
+            return System.getProperty("os.name").startsWith("Mac")
+                    ? new Loopbacks("::1", "::1", "fe80::1%lo0")
+                    : new Loopbacks("127.0.0.1", "127.0.0.2", "127.0.0.3");
+        }
+    }
+
     @Test
     void tcpBridgeSeparatesThreePeersAndRevocationClosesTheActiveFlow() throws Exception {
+        Loopbacks ips = Loopbacks.local();
         int targetPort = freePort();
         int publishedPort = freePort();
         LocalPeerService local = localService(targetPort, true);
         local.setPublishedPort(publishedPort);
-        local.setAllowedPeerVirtualIps(List.of("127.0.0.2"));
+        local.setAllowedPeerVirtualIps(List.of(ips.allowed()));
         try (ServerSocket target = listen(targetPort);
-             PeerServiceBridge bridge = PeerServiceBridge.bind("127.0.0.1", local);
-             Socket denied = connectFrom("127.0.0.3", publishedPort)) {
+             PeerServiceBridge bridge = PeerServiceBridge.bind(ips.bridge(), local);
+             Socket denied = connectFrom(ips.denied(), ips.bridge(), publishedPort)) {
             target.setSoTimeout(250);
             assertThat(org.assertj.core.api.Assertions.catchThrowable(target::accept))
                     .isInstanceOf(SocketTimeoutException.class);
 
-            try (Socket allowed = connectFrom("127.0.0.2", publishedPort)) {
+            try (Socket allowed = connectFrom(ips.allowed(), ips.bridge(), publishedPort)) {
                 target.setSoTimeout(1_000);
                 try (Socket forwarded = target.accept()) {
                     assertThat(forwarded.isConnected()).isTrue();
@@ -372,38 +382,40 @@ class PeerServiceRuntimeTests {
                     int result;
                     try {
                         result = allowed.getInputStream().read();
-                    } catch (IOException closed) {
+                    } catch (java.net.SocketException closed) {
+                        assertThat(closed.getMessage()).containsIgnoringCase("reset");
                         result = -1;
                     }
                     assertThat(result).isEqualTo(-1);
                 }
             }
-            assertLateConnectNeverReachesTarget("127.0.0.2", publishedPort, target);
+            assertLateConnectNeverReachesTarget(ips.allowed(), ips.bridge(), publishedPort, target);
         }
     }
 
     @Test
     void udpBridgeAppliesTheSameAclAndRevocationBoundary() throws Exception {
+        Loopbacks ips = Loopbacks.local();
         byte[] payload = {1, 2, 3};
         try (DatagramSocket target = new DatagramSocket(new InetSocketAddress("127.0.0.1", 0));
-             DatagramSocket denied = new DatagramSocket(new InetSocketAddress("127.0.0.3", 0));
-             DatagramSocket allowed = new DatagramSocket(new InetSocketAddress("127.0.0.2", 0))) {
+             DatagramSocket denied = new DatagramSocket(new InetSocketAddress(ips.denied(), 0));
+             DatagramSocket allowed = new DatagramSocket(new InetSocketAddress(ips.allowed(), 0))) {
             int publishedPort = freeUdpPort();
             LocalPeerService local = localService(target.getLocalPort(), true);
             local.setTransport("udp");
             local.setApplication("udp");
             local.setPublishedPort(publishedPort);
-            local.setAllowedPeerVirtualIps(List.of("127.0.0.2"));
-            try (PeerServiceUdpBridge bridge = PeerServiceUdpBridge.bind("127.0.0.1", local)) {
+            local.setAllowedPeerVirtualIps(List.of(ips.allowed()));
+            try (PeerServiceUdpBridge bridge = PeerServiceUdpBridge.bind(ips.bridge(), local)) {
                 denied.send(new DatagramPacket(payload, payload.length,
-                        new InetSocketAddress("127.0.0.1", publishedPort)));
+                        new InetSocketAddress(ips.bridge(), publishedPort)));
                 target.setSoTimeout(250);
                 assertThat(org.assertj.core.api.Assertions.catchThrowable(
                         () -> target.receive(new DatagramPacket(new byte[8], 8))))
                         .isInstanceOf(SocketTimeoutException.class);
 
                 allowed.send(new DatagramPacket(payload, payload.length,
-                        new InetSocketAddress("127.0.0.1", publishedPort)));
+                        new InetSocketAddress(ips.bridge(), publishedPort)));
                 target.setSoTimeout(1_000);
                 DatagramPacket forwarded = new DatagramPacket(new byte[8], 8);
                 target.receive(forwarded);
@@ -411,7 +423,7 @@ class PeerServiceRuntimeTests {
 
                 bridge.close();
                 allowed.send(new DatagramPacket(payload, payload.length,
-                        new InetSocketAddress("127.0.0.1", publishedPort)));
+                        new InetSocketAddress(ips.bridge(), publishedPort)));
                 target.setSoTimeout(250);
                 assertThat(org.assertj.core.api.Assertions.catchThrowable(
                         () -> target.receive(new DatagramPacket(new byte[8], 8))))
@@ -420,11 +432,11 @@ class PeerServiceRuntimeTests {
         }
     }
 
-    private static Socket connectFrom(String sourceIp, int targetPort) throws IOException {
+    private static Socket connectFrom(String sourceIp, String destination, int targetPort) throws IOException {
         Socket socket = new Socket();
         try {
             socket.bind(new InetSocketAddress(InetAddress.getByName(sourceIp), 0));
-            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), targetPort));
+            socket.connect(new InetSocketAddress(destination, targetPort));
             return socket;
         } catch (IOException failure) {
             socket.close();
@@ -441,10 +453,15 @@ class PeerServiceRuntimeTests {
      */
     private static void assertLateConnectNeverReachesTarget(String sourceIp, int publishedPort,
                                                             ServerSocket target) throws IOException {
+        assertLateConnectNeverReachesTarget(sourceIp, "127.0.0.1", publishedPort, target);
+    }
+
+    private static void assertLateConnectNeverReachesTarget(String sourceIp, String destination, int publishedPort,
+                                                            ServerSocket target) throws IOException {
         target.setSoTimeout(250);
         Socket late = null;
         try {
-            late = connectFrom(sourceIp, publishedPort);
+            late = connectFrom(sourceIp, destination, publishedPort);
         } catch (IOException refused) {
             // Nothing listens on the published port any more.
         }

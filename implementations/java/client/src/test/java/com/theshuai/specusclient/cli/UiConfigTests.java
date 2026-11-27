@@ -8,6 +8,11 @@ import static org.assertj.core.api.Assertions.*;
 
 class UiConfigTests {
     @TempDir Path temporary;
+
+    @org.junit.jupiter.api.BeforeEach
+    void usePhysicalConfigDirectory() throws java.io.IOException {
+        temporary = temporary.toRealPath();
+    }
     @Test void argumentsAreUiOnlyAndBounded() {
         var options=ClientCli.parse(new String[]{"ui","--no-open","--port=8765"});
         assertThat(options.noOpen()).isTrue();assertThat(options.uiPort()).isEqualTo(8765);

@@ -32,6 +32,11 @@ class EgressTestPreviewTests {
     @TempDir
     Path temporary;
 
+    @org.junit.jupiter.api.BeforeEach
+    void usePhysicalConfigDirectory() throws java.io.IOException {
+        temporary = temporary.toRealPath();
+    }
+
     private static ClientStartupConfig config(String extra) throws Exception {
         return ClientCli.parse("{\"serverBaseUrl\":\"https://example.invalid\",\"apiKey\":\"k\",\"secret\":\"s\""
                 + extra + "}", ignored -> { });

@@ -330,7 +330,7 @@ const egressNameTestConfig ="{\r\n  \"serverBaseUrl\": \"http://127.0.0.1:1\",\r
 // The command prints the five lines and returns the JSON for a name, and refuses an unusable name and
 // --connect with a name before it reads the configuration.
 func TestEgressTestPreviewsANameAndRefusesWhatItCannot(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "client.jsonc")
+	path := filepath.Join(physicalTempDir(t), "client.jsonc")
 	if err := os.WriteFile(path, []byte(egressNameTestConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}

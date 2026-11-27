@@ -275,7 +275,7 @@ func TestEgressDNSRestoreGivesBackAKilledClientsTakeover(t *testing.T) {
 // status works with no client running and tells what the journal says and what to do.
 func TestEgressDNSStatusReadsTheJournalWithoutAClient(t *testing.T) {
 	_, path := dnsCLI(t)
-	config := filepath.Join(t.TempDir(), "client.jsonc")
+	config := filepath.Join(physicalTempDir(t), "client.jsonc")
 	code, document := runCaptured(t, "egress", "dns", "status", "--config", config)
 	data, _ := document["data"].(map[string]any)
 	journal, _ := data["journal"].(map[string]any)
@@ -363,7 +363,7 @@ func TestEgressDNSCommandsParse(t *testing.T) {
 // clients to them.
 func TestEgressDNSMessagesMatchThePinnedText(t *testing.T) {
 	host, path := dnsCLI(t)
-	config := filepath.Join(t.TempDir(), "client.jsonc")
+	config := filepath.Join(physicalTempDir(t), "client.jsonc")
 	code, stdout, _ := runCapturedText(t, "egress", "dns", "restore")
 	if code != 0 || stdout != "No DNS takeover journal at "+path+"; there is nothing to restore.\n" {
 		t.Errorf("no journal: %d %q", code, stdout)
@@ -426,7 +426,7 @@ const dnsSwitchConfig = "{\r\n  // the server this client logs in to\r\n  \"serv
 // egress dns enable says what it changes every time, changes nothing without --yes, and writes the
 // one value in place, comments and line breaks kept; disable writes it back off.
 func TestEgressDNSEnableAndDisable(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "client.jsonc")
+	path := filepath.Join(physicalTempDir(t), "client.jsonc")
 	if err := os.WriteFile(path, []byte(dnsSwitchConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}

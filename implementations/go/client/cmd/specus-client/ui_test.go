@@ -14,6 +14,15 @@ import (
 	"time"
 )
 
+func physicalTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func uiFixture(t *testing.T) (*localUI, *httptest.Server, string) {
 	t.Helper()
 	// The real core must never load the developer's machine identity or peer key.
@@ -21,7 +30,7 @@ func uiFixture(t *testing.T) (*localUI, *httptest.Server, string) {
 	t.Setenv("HOME", identity)
 	t.Setenv("USERPROFILE", identity)
 	t.Setenv("SPECUS_CLI_STATE_DIR", filepath.Join(t.TempDir(), "private-state"))
-	path := filepath.Join(t.TempDir(), "client with spaces.jsonc")
+	path := filepath.Join(physicalTempDir(t), "client with spaces.jsonc")
 	u := &localUI{ctx: context.Background(), path: path, sessions: map[string]time.Time{}, requests: make(chan struct{}, 16), runtime: &uiRuntime{path: path, loginTimeout: 1}}
 	s := httptest.NewServer(u)
 	u.origin = s.URL
@@ -211,8 +220,12 @@ func TestUIConnectionUsesRealCoreAndDoesNotAutoLogin(t *testing.T) {
 		_, _ = io.WriteString(w, "BODY-SECRET")
 	}))
 	defer auth.Close()
-	_, data := uiRequest(t, s, "GET", "/api/config", token, nil)
-	edit := uiConfigEdit{Revision: data["revision"].(string), Changes: map[string]string{"serverBaseUrl": auth.URL, "apiKey": "test", "secret": "PRIVATE"}}
+	code, data := uiRequest(t, s, "GET", "/api/config", token, nil)
+	rev, ok := data["revision"].(string)
+	if code != 200 || !ok || rev == "" {
+		t.Fatalf("config view: status %d, missing revision: %t", code, rev == "")
+	}
+	edit := uiConfigEdit{Revision: rev, Changes: map[string]string{"serverBaseUrl": auth.URL, "apiKey": "test", "secret": "PRIVATE"}}
 	if code, data := uiRequest(t, s, "POST", "/api/config/save", token, edit); code != 200 {
 		t.Fatal(code, data)
 	}

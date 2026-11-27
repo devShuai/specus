@@ -31,6 +31,11 @@ class EgressDnsCommandTests {
     @TempDir
     Path temporary;
 
+    @org.junit.jupiter.api.BeforeEach
+    void usePhysicalConfigDirectory() throws java.io.IOException {
+        temporary = temporary.toRealPath();
+    }
+
     private record Run(int exit, String out, String err) { }
 
     private Run run(String... args) throws Exception {

@@ -2,15 +2,18 @@ package client
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/netip"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -558,7 +561,17 @@ func TestPeerServiceTCPBridgeEnforcesServerAuthoredSourceACL(t *testing.T) {
 	forwarded.Close()
 }
 
+// Darwin does not assign 127.0.0.2/.3 by default. Both IPv6 sources below
+// already belong to lo0; nothing needs to listen on an external interface.
+func peerLoopbacks() (bridge, allowed, denied netip.Addr) {
+	if runtime.GOOS == "darwin" {
+		return netip.IPv6Loopback(), netip.IPv6Loopback(), netip.MustParseAddr("fe80::1%lo0")
+	}
+	return netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.2"), netip.MustParseAddr("127.0.0.3")
+}
+
 func TestPeerServiceTCPBridgeSeparatesThreePeersAndRevokesActiveFlow(t *testing.T) {
+	listenIP, allowedIP, deniedIP := peerLoopbacks()
 	target, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -572,15 +585,19 @@ func TestPeerServiceTCPBridgeSeparatesThreePeersAndRevokesActiveFlow(t *testing.
 	service := LocalPeerService{
 		ServiceID: "svc-acl-three", Transport: "tcp", Application: "tcp",
 		TargetHost: "127.0.0.1", TargetPort: targetPort, PublishedPort: publishedPort,
-		AllowedPeerVirtualIPs: []string{"127.0.0.2"},
+		AllowedPeerVirtualIPs: []string{allowedIP.String()},
 	}
-	bridge, err := bindPeerServiceBridge("127.0.0.1", service, nil)
+	bridge, err := bindPeerServiceBridge(listenIP.String(), service, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer bridge.close()
 
-	denied, err := dialPeerServiceFrom("127.0.0.3", publishedPort)
+	dial := func(ip netip.Addr) (net.Conn, error) {
+		d := net.Dialer{LocalAddr: net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip, 0)), Timeout: time.Second}
+		return d.Dial("tcp", net.JoinHostPort(listenIP.String(), strconv.Itoa(publishedPort)))
+	}
+	denied, err := dial(deniedIP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +608,7 @@ func TestPeerServiceTCPBridgeSeparatesThreePeersAndRevokesActiveFlow(t *testing.
 		t.Fatal("peer C bypassed the service ACL")
 	}
 
-	allowed, err := dialPeerServiceFrom("127.0.0.2", publishedPort)
+	allowed, err := dial(allowedIP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,16 +622,17 @@ func TestPeerServiceTCPBridgeSeparatesThreePeersAndRevokesActiveFlow(t *testing.
 
 	bridge.close()
 	_ = allowed.SetReadDeadline(time.Now().Add(time.Second))
-	if _, readErr := allowed.Read(make([]byte, 1)); readErr == nil {
-		t.Fatal("revoked peer B flow remained active")
+	if _, readErr := allowed.Read(make([]byte, 1)); !errors.Is(readErr, io.EOF) && !errors.Is(readErr, syscall.ECONNRESET) {
+		t.Fatalf("revocation must close the flow (EOF or reset), got %v", readErr)
 	}
-	if retry, retryErr := dialPeerServiceFrom("127.0.0.2", publishedPort); retryErr == nil {
+	if retry, retryErr := dial(allowedIP); retryErr == nil {
 		retry.Close()
 		t.Fatal("revoked peer B established a new flow")
 	}
 }
 
 func TestPeerServiceUDPBridgeAppliesTheSameACLAndRevocationBoundary(t *testing.T) {
+	listenIP, allowedIP, deniedIP := peerLoopbacks()
 	target, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
 	if err != nil {
 		t.Fatal(err)
@@ -629,26 +647,28 @@ func TestPeerServiceUDPBridgeAppliesTheSameACLAndRevocationBoundary(t *testing.T
 	service := LocalPeerService{
 		ServiceID: "svc-udp-acl", Transport: "udp", Application: "udp",
 		TargetHost: "127.0.0.1", TargetPort: target.LocalAddr().(*net.UDPAddr).Port,
-		PublishedPort: publishedPort, AllowedPeerVirtualIPs: []string{"127.0.0.2"},
+		PublishedPort: publishedPort, AllowedPeerVirtualIPs: []string{allowedIP.String()},
 	}
-	bridge, err := bindPeerServiceBridge("127.0.0.1", service, nil)
+	bridge, err := bindPeerServiceBridge(listenIP.String(), service, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer bridge.close()
 
-	denied, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.3"), Port: 0})
+	denied, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(deniedIP, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer denied.Close()
-	allowed, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.2"), Port: 0})
+	allowed, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(allowedIP, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer allowed.Close()
-	destination := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: publishedPort}
-	_, _ = denied.WriteToUDP([]byte{1, 2, 3}, destination)
+	destination := net.UDPAddrFromAddrPort(netip.AddrPortFrom(listenIP, uint16(publishedPort)))
+	if _, err := denied.WriteToUDP([]byte{1, 2, 3}, destination); err != nil {
+		t.Fatal(err)
+	}
 	_ = target.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
 	if _, _, readErr := target.ReadFromUDP(make([]byte, 8)); readErr == nil {
 		t.Fatal("unauthorized UDP peer reached the local target")
@@ -666,11 +686,6 @@ func TestPeerServiceUDPBridgeAppliesTheSameACLAndRevocationBoundary(t *testing.T
 	if _, _, readErr := target.ReadFromUDP(make([]byte, 8)); readErr == nil {
 		t.Fatal("revoked UDP peer remained forwarded")
 	}
-}
-
-func dialPeerServiceFrom(sourceIP string, targetPort int) (net.Conn, error) {
-	dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(sourceIP)}}
-	return dialer.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(targetPort)))
 }
 
 func testPeerMeshConfig(sharing bool, targetPort int, enabled bool) PeerMeshConfig {
