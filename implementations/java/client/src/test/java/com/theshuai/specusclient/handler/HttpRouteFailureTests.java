@@ -8,6 +8,8 @@ import com.theshuai.common.protocol.NatMessageType;
 import com.theshuai.specusclient.bean.HttpSpecusConfig;
 import com.theshuai.specusclient.bean.SpecusBean;
 import io.netty.bootstrap.ServerBootstrap;
+import io.netty.buffer.ByteBufAllocator;
+import io.netty.channel.ChannelOption;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
@@ -221,6 +223,32 @@ class HttpRouteFailureTests {
             NatMessagePacket reset = resetFor(List.of(route(target.url())), null);
             target.noteReset(reset);
             assertFailure(HttpRouteFailure.TLS_FAILED, reset, target::diagnostic);
+            target.assertPreparedBeforeListening();
+        }
+    }
+
+    @Test
+    void tlsFixturePreparationFinishesBeforeTheProductionDialDeadlineStarts() throws Exception {
+        assertEquals(5_000, HttpUpstreamDial.DEFAULT.connectTimeoutMillis());
+        try (ObservedTlsTarget target = new ObservedTlsTarget(false, true, () ->
+                sleepQuietly(Duration.ofMillis(HttpUpstreamDial.DEFAULT.connectTimeoutMillis() + 250)))) {
+            NatMessagePacket reset = resetFor(List.of(route(target.url())), null);
+            target.noteReset(reset);
+            assertFailure(HttpRouteFailure.TLS_FAILED, reset, target::diagnostic);
+            target.assertPreparedBeforeListening();
+        }
+    }
+
+    @Test
+    void anUntrustedTargetThatDoesNotReadTheHandshakeStillUsesTheDefaultDialDeadline() throws Exception {
+        assertEquals(5_000, HttpUpstreamDial.DEFAULT.connectTimeoutMillis());
+        try (ObservedTlsTarget target = new ObservedTlsTarget(false, false, () -> {})) {
+            NatMessagePacket reset = resetFor(List.of(route(target.url())), null);
+            target.noteReset(reset);
+            assertFailure(HttpRouteFailure.CONNECT_TIMEOUT, reset, target::diagnostic);
+            assertNotNull(target.ioThread.get(), target::diagnostic);
+            assertEquals(0, target.wireMessages.get(), target::diagnostic);
+            assertEquals("upstream connect timed out after 5000 ms", reset.getMetaData().get("reason"));
         }
     }
 
@@ -381,9 +409,19 @@ class HttpRouteFailureTests {
         private final AtomicInteger wireMessages = new AtomicInteger();
         private final AtomicReference<Thread> ioThread = new AtomicReference<>();
         private final Channel listener;
+        private final long enginePrepared;
+        private final long listenerBound;
 
         private ObservedTlsTarget(boolean holdBeforeCertificate) throws Exception {
+            this(holdBeforeCertificate, true, () -> {});
+        }
+
+        private ObservedTlsTarget(boolean holdBeforeCertificate, boolean autoRead, Runnable prepare) throws Exception {
+            prepare.run();
+            var ssl = untrustedTls.newHandler(ByteBufAllocator.DEFAULT);
+            enginePrepared = System.nanoTime();
             listener = new ServerBootstrap().group(serverGroup).channel(NioServerSocketChannel.class)
+                    .childOption(ChannelOption.AUTO_READ, autoRead)
                     .childHandler(new ChannelInitializer<SocketChannel>() {
                         @Override
                         protected void initChannel(SocketChannel channel) {
@@ -418,7 +456,6 @@ class HttpRouteFailureTests {
                                     super.channelInactive(ctx);
                                 }
                             });
-                            var ssl = untrustedTls.newHandler(channel.alloc());
                             event("server-engine=" + ssl.engine().getClass().getName());
                             ssl.handshakeFuture().addListener(done -> event("server-tls-completed=" + done.isSuccess()
                                     + " cause=" + (done.cause() == null ? "none" : done.cause().getClass().getName())));
@@ -439,7 +476,12 @@ class HttpRouteFailureTests {
                             });
                         }
                     }).bind(InetAddress.getLoopbackAddress(), 0).sync().channel();
+            listenerBound = System.nanoTime();
             event("listener-bound");
+        }
+
+        private void assertPreparedBeforeListening() {
+            assertTrue(enginePrepared <= listenerBound, this::diagnostic);
         }
 
         private String url() { return "https://127.0.0.1:" + ((InetSocketAddress) listener.localAddress()).getPort(); }
