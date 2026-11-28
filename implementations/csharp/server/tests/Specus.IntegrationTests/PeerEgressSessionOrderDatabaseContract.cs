@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -13,6 +14,7 @@ using Specus.Server.Data;
 using Specus.Server.Data.Entities;
 using Specus.Server.Management;
 using Specus.Server.PeerMesh;
+using Specus.Server.Security;
 using Specus.Server.Sessions;
 
 namespace Specus.IntegrationTests;
@@ -57,10 +59,14 @@ public static class PeerEgressSessionOrderDatabaseContract
             Direction = PeerMeshService.DirectionBoth, CreatedAt = now, UpdatedAt = now,
         });
         await db.SaveChangesAsync();
+        var auth = Options.Create(new AuthOptions { Password = "catalogue-fixture-password", JwtSecret = "catalogue-fixture-only-signing-key-2026" });
+        var tokens = new LocalTokenService(auth);
+        var principal = tokens.Validate(tokens.IssueToken(auth.Value.Username));
+        Assert.NotNull(principal);
+        var admin = ManagementContext.From(new DefaultHttpContext { User = principal }, auth.Value);
         var service = new PeerMeshService(db, new SessionRegistry(NullLogger<SessionRegistry>.Instance),
             Options.Create(new PeerMeshOptions { Enabled = true, Cidr = "100.96.0.0/11", PublicAddress = "203.0.113.10", SessionTtlSeconds = 3600 }),
-            NullLogger<PeerMeshService>.Instance, null, new PeerMeshServiceState());
-        var admin = new ManagementContext("default", "admin", ManagementRole.Admin, true);
+            NullLogger<PeerMeshService>.Instance, managementAuth: auth);
         await service.SetEgressSwitchAsync(admin, true, default);
         await service.UpsertEgressPolicyAsync(admin, new PeerEgressPolicyMutation(
             EgressClientId: egress.Id, Enabled: true, Scope: PeerEgressAuthorization.ScopePublic,

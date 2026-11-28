@@ -27,6 +27,22 @@ namespace Specus.IntegrationTests;
 /// </summary>
 public sealed class PeerEgressServiceTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedDatabaseCatalogueContractRunsWithCurrentManagementAuthority(bool scope)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new SpecusDbContext(new DbContextOptionsBuilder<SpecusDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        if (scope)
+            await PeerEgressSessionOrderDatabaseContract.AssertScopeAsync(db);
+        else
+            await PeerEgressSessionOrderDatabaseContract.AssertAsync(db);
+    }
+
     private const long ConsumerId = 1001;
     private const long EgressId = 2002;
     private const long OutsiderId = 3003;
