@@ -14,6 +14,7 @@ import (
 	"github.com/devShuai/specus/implementations/go/server/internal/auth"
 	"github.com/devShuai/specus/implementations/go/server/internal/config"
 	"github.com/devShuai/specus/implementations/go/server/internal/protocol"
+	"github.com/devShuai/specus/implementations/go/server/internal/store"
 )
 
 // startTestApp boots an App on an ephemeral control port + a temp SQLite file and returns it
@@ -84,7 +85,15 @@ func issueClientSession(t *testing.T, app *App, clientName string) auth.Session 
 	if account == nil {
 		t.Fatalf("client %q not found", clientName)
 	}
-	return app.clientAuth.Create(*account, time.Hour)
+	session := app.clientAuth.Create(*account, time.Hour)
+	// The real HTTP login persists the session before returning the runtime token.
+	if err := app.DB().InsertClientSession(t.Context(), store.ClientSession{
+		ID: session.ID, TenantID: session.TenantID, ClientID: account.ID, ClientName: clientName,
+		TokenHash: session.TokenHash, Status: session.Status, HTTPLoginAt: time.Now(), ExpiresAt: session.ExpiresAt,
+	}); err != nil {
+		t.Fatalf("persist test login: %v", err)
+	}
+	return session
 }
 
 func dialAndLogin(t *testing.T, app *App, port int, clientName string) (net.Conn, *bufio.Reader) {
