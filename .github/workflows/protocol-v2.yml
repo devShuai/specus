@@ -153,15 +153,15 @@ jobs:
           go-version-file: implementations/go/server/go.mod
           cache-dependency-path: implementations/go/server/go.sum
 
-      # Match the existing Linux backend gate. Real SPA builds/browser acceptance
-      # remain separate; the cache-header test still fetches the real favicon.
-      - name: Create placeholder web assets for go:embed
-        shell: pwsh
-        run: |
-          $static = 'implementations/go/server/web/static'
-          New-Item -ItemType Directory -Path $static -Force | Out-Null
-          Set-Content -LiteralPath "$static/index.html" -Value '<!doctype html><title>ci-placeholder</title>' -Encoding utf8NoBOM
-          Copy-Item -LiteralPath 'apps/admin-web/public/favicon.svg' -Destination "$static/favicon.svg"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/admin-web/package-lock.json
+
+      - name: Build admin web into Go server resources
+        working-directory: apps/admin-web
+        run: npm ci && npm run deploy:go
 
       - name: Test entire Go server suite with original timeout
         shell: pwsh
