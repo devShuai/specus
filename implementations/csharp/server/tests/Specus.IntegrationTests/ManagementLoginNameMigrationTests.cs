@@ -402,7 +402,8 @@ public sealed class ManagementLoginNameMigrationTests
 
     private static void DeleteDatabase(string path)
     {
-        SqliteConnection.ClearAllPools();
+        using var poolKey = new SqliteConnection($"Data Source={path}");
+        SqliteConnection.ClearPool(poolKey);
         try
         {
             File.Delete(path);

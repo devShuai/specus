@@ -26,7 +26,15 @@ public sealed class TestServerFixtureLifetimeTests
                 await command.ExecuteNonQueryAsync();
             }
             await survivor.CloseAsync();
-            for(var i=0;i<20;i++) hosts.Add(await CreateAndDisposeAsync());
+            for(var i=0;i<20;i++)
+            {
+                hosts.Add(await CreateAndDisposeAsync());
+                // Check each disposal, without depending on idle connections surviving the
+                // combined runtime of twenty startups and a full garbage collection.
+                await survivor.OpenAsync();
+                Assert.Same(handle,survivor.Handle);
+                await survivor.CloseAsync();
+            }
 
             // Leave the last disposal's inline completion stack before checking liveness.
             await Task.Yield();
@@ -41,7 +49,6 @@ public sealed class TestServerFixtureLifetimeTests
             Assert.All(hosts,host=>Assert.False(File.Exists(host.DatabasePath),"Owned database file was not removed"));
 
             await survivor.OpenAsync();
-            Assert.Same(handle,survivor.Handle);
             await using var read=survivor.CreateCommand();
             read.CommandText="SELECT value FROM sentinel";
             Assert.Equal(42L,await read.ExecuteScalarAsync());

@@ -187,7 +187,8 @@ public sealed partial class ManagementAccountLifecycleTests
         }
         finally
         {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            using var poolKey = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={sharedDatabase}");
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(poolKey);
             File.Delete(sharedDatabase);
         }
     }
