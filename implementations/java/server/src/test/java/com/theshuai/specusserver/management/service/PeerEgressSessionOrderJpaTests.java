@@ -18,6 +18,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
+import org.springframework.data.repository.core.support.RepositoryComposition.RepositoryFragments;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -62,7 +64,10 @@ class PeerEgressSessionOrderJpaTests {
         entityManager.createNativeQuery("DROP TABLE specus_client_session", Integer.class).executeUpdate();
         entityManager.createNativeQuery(ddl, Integer.class).executeUpdate();
         entityManager.getTransaction().commit();
-        sessions = new JpaRepositoryFactory(entityManager).getRepository(ClientSessionRepository.class);
+        var sessionLocks = new ClientSessionRepositoryCustomImpl();
+        ReflectionTestUtils.setField(sessionLocks, "entities", entityManager);
+        sessions = new JpaRepositoryFactory(entityManager)
+                .getRepository(ClientSessionRepository.class, RepositoryFragments.just(sessionLocks));
     }
 
     @AfterAll
