@@ -478,6 +478,13 @@ int expect_socket_eof(int fd, int timeout_ms)
 int http_request(int port, const char *method, const char *path, const char *body,
                  const char *bearer, int *status, char **response_body)
 {
+    return http_request_bytes(port, method, path, body, body ? strlen(body) : 0U,
+                              bearer, status, response_body);
+}
+
+int http_request_bytes(int port, const char *method, const char *path, const char *body, size_t body_len,
+                       const char *bearer, int *status, char **response_body)
+{
     *status = 0;
     *response_body = NULL;
     int fd = connect_local(port);
@@ -489,7 +496,6 @@ int http_request(int port, const char *method, const char *path, const char *bod
     if (bearer != NULL) {
         snprintf(authorization, sizeof(authorization), "Authorization: Bearer %s\r\n", bearer);
     }
-    size_t body_len = body == NULL ? 0U : strlen(body);
     int head_len = snprintf(head, sizeof(head),
                             "%s %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n"
                             "%sContent-Length: %zu\r\nConnection: close\r\n\r\n",

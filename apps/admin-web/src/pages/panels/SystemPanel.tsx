@@ -98,6 +98,16 @@ export function SystemPanel({ initializing, onInitializeDatabase }: SystemPanelP
   }, []);
   useEffect(() => watchOwnershipChanges(() => { void loadUsers(); }), []);
 
+  const ownedResourceLinks = (username: string) => {
+    const counts = ownedResources && countOwnedResources(username, ownedResources.clients, ownedResources.credentials);
+    return <span className="inline-flex flex-wrap gap-x-3 gap-y-1">
+      <a className="text-primary underline" href={ownerResourcesHash(username, "clients")}
+        aria-label={`查看并转移 ${username} 的客户端`}>{counts ? `${counts.clients} 个客户端` : "查看客户端"}</a>
+      <a className="text-primary underline" href={ownerResourcesHash(username, "credentials")}
+        aria-label={`查看并转移 ${username} 的接入凭证`}>{counts ? `${counts.credentials} 个凭证` : "查看接入凭证"}</a>
+    </span>;
+  };
+
   const createUser = async () => {
     setSavingUser(true);
     try {
@@ -353,7 +363,7 @@ export function SystemPanel({ initializing, onInitializeDatabase }: SystemPanelP
                     }
                     fields={[
                       { label: "租户", value: user.tenantId },
-                      { label: "名下资源", value: ownedResources ? `${countOwnedResources(user.username, ownedResources.clients, ownedResources.credentials).clients} 个客户端、${countOwnedResources(user.username, ownedResources.clients, ownedResources.credentials).credentials} 个凭证` : "计数暂不可用" },
+                      { label: "名下资源", value: ownedResourceLinks(user.username) },
                       { label: "更新时间", value: formatDateTime(user.updatedAt) },
                     ]}
                     actions={
@@ -412,7 +422,7 @@ export function SystemPanel({ initializing, onInitializeDatabase }: SystemPanelP
                     <TableCell>
                       <StatusChip tone={enabledTone(user.enabled)}>{user.enabled ? "启用" : "停用"}</StatusChip>
                     </TableCell>
-                    <TableCell>{ownedResources ? `${countOwnedResources(user.username, ownedResources.clients, ownedResources.credentials).clients} 个客户端、${countOwnedResources(user.username, ownedResources.clients, ownedResources.credentials).credentials} 个凭证` : "计数暂不可用"}</TableCell>
+                    <TableCell>{ownedResourceLinks(user.username)}</TableCell>
                     <TableCell className="whitespace-nowrap text-default-500">{formatDateTime(user.updatedAt)}</TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-2">

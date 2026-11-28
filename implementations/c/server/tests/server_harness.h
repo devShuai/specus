@@ -99,6 +99,8 @@ int open_public_stream_id(int data_fd, int public_port, int *public_fd, uint32_t
 int expect_socket_eof(int fd, int timeout_ms);
 
 /* HTTP */
+int http_request_bytes(int port, const char *method, const char *path, const char *body, size_t body_len,
+                       const char *bearer, int *status, char **response_body);
 int http_request(int port, const char *method, const char *path, const char *body,
                  const char *bearer, int *status, char **response_body);
 /*

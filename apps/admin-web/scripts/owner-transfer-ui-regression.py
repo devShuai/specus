@@ -51,7 +51,11 @@ with sync_playwright() as playwright:
                     group = path.startswith("/client-credentials/")
                     if req.method == "POST":
                         posts.append(dict(path=path, body=req.post_data_json))
-                        assert group and posts[-1]["body"] == dict(scope="credential-group", targetUsername="Bob", expectedRevision="fixture-revision")
+                        expected = "revision-1" if len(posts) == 1 else "revision-2"
+                        assert group and posts[-1]["body"] == dict(scope="credential-group", targetUsername="Bob", expectedRevision=expected)
+                        if len(posts) == 1:
+                            clients[1]["clientName"] = "设备已更名"
+                            return route.fulfill(status=409, json=dict(code="TRANSFER_PREVIEW_CHANGED", error="revision changed"))
                         credential["ownerUsername"] = "Bob"
                         for client in clients:
                             client["ownerUsername"] = "Bob"
@@ -61,7 +65,7 @@ with sync_playwright() as playwright:
                         credentialId=50, credentialOwnerUsername=credential["ownerUsername"], credentialEnabled=False,
                         affectedClients=[{key: row[key] for key in ("id", "clientName", "ownerUsername", "enabled")} for row in clients],
                         affectedClientCount=2, canTransfer=group, conflictCode=None if group else "CREDENTIAL_SHARED",
-                        revision="fixture-revision" if group else None, accessRetained=True))
+                        revision=("revision-2" if posts else "revision-1") if group else None, accessRetained=True))
                 return route.fulfill(status=404, json=dict(error="isolated fixture endpoint not configured"))
 
             context.route("**/*", route_request)
@@ -70,7 +74,9 @@ with sync_playwright() as playwright:
             return context, page, posts
 
         context, page, posts = setup(True)
-        page.goto(base + "/#/clients")
+        page.goto(base + "/#/system")
+        page.get_by_role("link", name="查看并转移 alice 的客户端", exact=True).click()
+        expect(page.get_by_text("正在处理「alice」的资源", exact=True)).to_be_visible()
         page.wait_for_load_state("networkidle")
         # Mobile cards have no row role. The credential entry comes first, then this client.
         page.get_by_role("button", name="转移管理归属", exact=True).nth(1).click()
@@ -90,13 +96,21 @@ with sync_playwright() as playwright:
         expect(modal).not_to_contain_text("synthetic-fixture-key")
         checkbox.check()
         modal.get_by_role("button", name="转移此凭证及 2 台设备").click()
+        expect(modal).to_contain_text("设备已更名")
+        expect(checkbox).not_to_be_checked()
+        expect(modal.get_by_role("button", name="转移此凭证及 2 台设备")).to_be_disabled()
+        expect(modal.get_by_role("button", name=re.compile("目标账号"))).to_contain_text("Bob")
+        assert len(posts) == 1
+        checkbox.check()
+        modal.get_by_role("button", name="转移此凭证及 2 台设备").click()
         expect(modal.get_by_role("heading", name="管理归属已转移")).to_be_visible()
         expect(modal.get_by_role("link", name="查看新归属资源")).to_have_attribute("href", "#/clients?owner=Bob&section=credentials")
-        assert len(posts) == 1
+        assert len(posts) == 2
         modal.get_by_role("button", name="完成", exact=True).click()
         page.set_viewport_size(dict(width=1440, height=1080))
         page.goto(base + "/#/system")
         page.wait_for_load_state("networkidle")
+        expect(page.get_by_role("link", name="查看并转移 Bob 的接入凭证", exact=True)).to_have_attribute("href", "#/clients?owner=Bob&section=credentials")
         page.get_by_role("row").filter(has_text=re.compile("^Bob")).get_by_role("button", name="删除", exact=True).click()
         modal.get_by_role("button", name="删除", exact=True).click()
         blocked = page.get_by_role("dialog", name="先处理名下资源，再删除账号")

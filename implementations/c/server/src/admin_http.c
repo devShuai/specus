@@ -12542,17 +12542,21 @@ static int handle_owner_transfer_preview(const st_admin_context *context, int gr
 }
 
 static int handle_owner_transfer_write(const st_admin_context *context, int group, long long id,
-                                       int id_valid, const char *body, char *out, size_t out_len)
+                                       int id_valid, const char *body, size_t body_len, char *out, size_t out_len)
 {
     if (!context->admin) return write_workbench_error(out, out_len, 403, "FORBIDDEN", "FORBIDDEN", 0);
-    if (!id_valid) return write_workbench_error(out, out_len, 400, "INVALID_TRANSFER_REQUEST", "INVALID_TRANSFER_REQUEST", 0);
+    if (!id_valid || body == NULL || body_len == 0 || body_len > 64U * 1024U || memchr(body, '\0', body_len) != NULL)
+        return write_workbench_error(out, out_len, 400, "INVALID_TRANSFER_REQUEST", "INVALID_TRANSFER_REQUEST", 0);
+    char *json = strndup(body, body_len);
+    if (json == NULL) return write_workbench_error(out, out_len, 500, "INTERNAL_SERVER_ERROR", "INTERNAL_SERVER_ERROR", 0);
     st_storage_management_actor actor = {context->username, context->tenant_id, context->account_key};
     st_storage_share_builtin_admin builtin = admin_share_builtin_admin();
     builtin.accepted = builtin.accepted || (context->authenticated && context->account_key[0] == '\0');
     st_storage_owner_transfer_result transfer = {0};
     const char *code = NULL;
     int status = st_storage_transfer_owner(admin_database_path(), &actor, &builtin, group, id,
-                                           body, st_workbench_now_ms(), &transfer, &code);
+                                           json, st_workbench_now_ms(), &transfer, &code);
+    free(json);
     if (status != 200) return write_workbench_error(out, out_len, status, code, code, 0);
     /* The transaction committed its durable event before publishing this result. Every instance's
      * maintenance worker independently consumes that journal and retries failures. Do not drain
@@ -13179,7 +13183,7 @@ static int st_admin_build_response_internal(const char *method,
     if (strcmp(method, "GET") == 0 && st_owner_transfer_match(path, &owner_group, &owner_id, &owner_id_valid))
         return handle_owner_transfer_preview(&context, owner_group, owner_id, owner_id_valid, out, out_len);
     if (strcmp(method, "POST") == 0 && st_owner_transfer_match(path, &owner_group, &owner_id, &owner_id_valid))
-        return handle_owner_transfer_write(&context, owner_group, owner_id, owner_id_valid, body, out, out_len);
+        return handle_owner_transfer_write(&context, owner_group, owner_id, owner_id_valid, body, body_len, out, out_len);
     st_workbench_request workbench_request;
     if (st_workbench_match(method, path, &workbench_request)) {
         return handle_workbench_request(&context, &workbench_request, out, out_len);

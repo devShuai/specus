@@ -146,6 +146,28 @@ static int http_write_scenario(test_server *server)
         && oh_login(server,"http-ordinary","USER",admin,&user)==0 && oh_login(server,"alice","USER",admin,&alice)==0,"HTTP management identities");
     CHECK(sqlite3_open(server->db_path,&db)==SQLITE_OK,"HTTP assertions DB");sqlite3_busy_timeout(db,5000);
     int failed=oh_structural(server,db,admin,user);
+    {
+        const char *path = "/api/admin/client-credentials/501/owner-transfer";
+        const size_t limit = 65536;
+        char *valid = NULL, *padded = malloc(limit + 2), *response = NULL;
+        int status = 0;
+        CHECK(padded && oh_seed(db, "shared") == 0 &&
+              oh_request(server, admin, path, "credential-group", "Bob", &valid) == 0, "body boundary fixture");
+        size_t n = strlen(valid);
+        CHECK(n < limit, "valid body fits");
+        memcpy(padded, valid, n);
+        memset(padded + n, ' ', limit + 1 - n);
+        padded[limit + 1] = '\0';
+        failed |= oh_expect(server, db, admin, path, padded, 400, "INVALID_TRANSFER_REQUEST");
+        padded[n] = '\0';
+        CHECK(http_request_bytes(server->admin_port, "POST", path, padded, n + 2, admin, &status, &response) == 0
+              && status == 400, "reject embedded NUL after JSON");
+        free(response);
+        padded[n] = ' ';
+        CHECK(http_request_bytes(server->admin_port, "POST", path, padded, limit, admin, &status, &response) == 0
+              && status == 200, "rejects did not consume revision; valid 64 KiB accepted, status %d", status);
+        free(response); free(valid); free(padded);
+    }
     const char *paths[]={"/api/admin/clients/invalid/owner-transfer","/api/admin/client-credentials/invalid/owner-transfer"};
     for(size_t i=0;i<2;++i) {
         failed|=oh_expect(server,db,NULL,paths[i],"null",401,NULL);
