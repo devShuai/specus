@@ -169,6 +169,11 @@ jobs:
 
       - name: Test entire Go server suite with original timeout
         shell: pwsh
+        # Put file-backed SQLite fixtures on the runner's workspace volume,
+        # separate from the Windows system volume and user-profile caches.
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: ./.github/scripts/test-go-server-windows.ps1 -ResultsDirectory '${{ runner.temp }}/go-server-windows'
 
       - name: Preserve native Windows test results

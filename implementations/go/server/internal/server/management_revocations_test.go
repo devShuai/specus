@@ -44,7 +44,7 @@ func openRevocationSocket(t *testing.T, ctx context.Context, address string) rev
 	closed := make(chan error, 1)
 	go func() {
 		for {
-			if _, _, err := conn.Read(ctx); err != nil {
+			if _, _, err := conn.Read(t.Context()); err != nil {
 				closed <- err
 				return
 			}
@@ -275,18 +275,23 @@ func TestManagementWebSocketRevocationRollsBackWithAccountMutation(t *testing.T)
 		t.Run(method, func(t *testing.T) {
 			app, ts := newAPIServer(t)
 			user := seedRevocationAccount(t, app)
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
+			// Time each operation, not the sum of ticket creation, disk commits and assertions.
+			step := func() context.Context {
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				t.Cleanup(cancel)
+				return ctx
+			}
 			token := app.tokens.IssueForAccount(user.Username, user.TenantID, user.Role, user.AccountKey)
 			var sockets []revocationSocket
 			var unused []string
 			for _, endpoint := range []string{"connections", "client-messages"} {
-				sockets = append(sockets, openRevocationSocket(t, ctx, webSocketURLFor(t, ts, token, endpoint)))
+				address := webSocketURLFor(t, ts, token, endpoint)
+				sockets = append(sockets, openRevocationSocket(t, step(), address))
 				unused = append(unused, webSocketURLFor(t, ts, token, endpoint))
 			}
 			// Failing ticket invalidation must roll back the preceding account mutation; no
 			// post-commit close should be emitted for an operation which did not commit.
-			_, err := app.db.ExecStatement(ctx, `CREATE TRIGGER fail_revocation BEFORE DELETE ON specus_websocket_ticket
+			_, err := app.db.ExecStatement(step(), `CREATE TRIGGER fail_revocation BEFORE DELETE ON specus_websocket_ticket
 				BEGIN SELECT RAISE(ABORT, 'injected ticket failure'); END`)
 			if err != nil {
 				t.Fatal(err)
@@ -296,18 +301,18 @@ func TestManagementWebSocketRevocationRollsBackWithAccountMutation(t *testing.T)
 			if response.StatusCode != http.StatusInternalServerError {
 				t.Fatalf("mutation status = %d", response.StatusCode)
 			}
-			current, err := app.db.FindManagementUserByAccountKey(ctx, user.AccountKey)
+			current, err := app.db.FindManagementUserByAccountKey(step(), user.AccountKey)
 			if err != nil || current == nil || !current.Enabled {
 				t.Fatalf("account mutation was not rolled back: %+v %v", current, err)
 			}
-			if _, err := app.db.ExecStatement(ctx, "DROP TRIGGER fail_revocation"); err != nil {
+			if _, err := app.db.ExecStatement(step(), "DROP TRIGGER fail_revocation"); err != nil {
 				t.Fatal(err)
 			}
 			for i, socket := range sockets {
-				if err := socket.conn.Ping(ctx); err != nil {
+				if err := socket.conn.Ping(step()); err != nil {
 					t.Fatalf("rolled-back mutation closed socket: %v", err)
 				}
-				openRevocationSocket(t, ctx, unused[i])
+				openRevocationSocket(t, step(), unused[i])
 			}
 		})
 	}
