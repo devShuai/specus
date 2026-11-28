@@ -43,15 +43,15 @@ func (s *ownershipRecordingSession) SendContext(ctx context.Context, packet prot
 	return s.Send(packet)
 }
 
-func transferOwnershipFixture(t *testing.T, f closeCommitFixture, targetID int64, auditID int64) {
+func transferOwnershipFixture(t *testing.T, db *store.DB, targetID int64, auditID int64) {
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now().UTC()
-	if _, err := f.db.InsertManagementUser(ctx, store.ManagementUser{Username: "bob", TenantID: "tenant-a", Role: store.ManagementRoleUser, Enabled: true, CreatedAt: now, UpdatedAt: now}); err != nil {
+	if _, err := db.InsertManagementUser(ctx, store.ManagementUser{Username: "bob", TenantID: "tenant-a", Role: store.ManagementRoleUser, Enabled: true, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	actor := store.ManagementWriteActor{Username: "admin", TenantID: "tenant-a", Admin: true, BuiltIn: true}
-	snapshot, err := f.db.LoadOwnerTransferSnapshot(ctx, "tenant-a", store.OwnerScopeSingle, targetID)
+	snapshot, err := db.LoadOwnerTransferSnapshot(ctx, "tenant-a", store.OwnerScopeSingle, targetID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func transferOwnershipFixture(t *testing.T, f closeCommitFixture, targetID int64
 	request.BuiltInTarget.Username = "admin"
 	request.BuiltInTarget.TenantID = "tenant-a"
 	request.BuiltInTarget.Enabled = true
-	if out, err := f.db.TransferClientOwnership(ctx, request); err != nil || out.AuditID == nil || !out.Response.AccessRetained {
+	if out, err := db.TransferClientOwnership(ctx, request); err != nil || out.AuditID == nil || !out.Response.AccessRetained {
 		t.Fatalf("real transfer: %+v %v", out, err)
 	}
 }
@@ -101,7 +101,7 @@ func TestOwnerNotificationsActualPeerCleanupRetriesAcrossNodes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			transferOwnershipFixture(t, f, first.TargetClientID, 951001)
+			transferOwnershipFixture(t, f.db, first.TargetClientID, 951001)
 			count := func() int {
 				var count int
 				if err := f.raw.QueryRow(`SELECT COUNT(*) FROM client_owner_transfer_receipt WHERE event_id=951001`).Scan(&count); err != nil {

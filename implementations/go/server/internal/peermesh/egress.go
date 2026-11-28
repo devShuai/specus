@@ -130,25 +130,23 @@ func EgressDomainTargets(version int, declared bool) bool {
 	return NormalizeEgressVersion(version) >= 1 && declared
 }
 
-// egressAnnouncementOf reads, from the egress's current online session, what it announced at login:
-// its clientEgressCapabilities.version (already normalised when the session was stored) and whether
-// it resolves domain targets. Offline, or no such announcement, is version 0 and no domain targets:
-// a consumer must neither count on an egress that cannot take a flow nor send a name to one that
-// cannot resolve it. Both come from the same session so the two catalogue fields never disagree.
-func (s *Service) egressAnnouncementOf(ctx context.Context, tenantID string, egressClientID int64) (version int, domainTargets bool) {
-	version, domainTargets, _ = s.egressAnnouncementCurrent(ctx, tenantID, egressClientID)
-	return
+// EgressIPv6Targets normalizes the existing egress-side IPv6 socket declaration.
+// It does not imply that a consumer can carry an IPv6 packet through the mesh.
+func EgressIPv6Targets(version int, declared bool) bool {
+	return NormalizeEgressVersion(version) >= 1 && declared
 }
 
-func (s *Service) egressAnnouncementCurrent(ctx context.Context, tenantID string, egressClientID int64) (int, bool, error) {
+// Use a single current session for all flags. A missing announcement means no
+// capabilities; a failed read must not be published as a successful lookup.
+func (s *Service) egressAnnouncementCurrent(ctx context.Context, tenantID string, egressClientID int64) (int, bool, bool, error) {
 	online, err := s.db.GetOnlineClientSession(ctx, tenantID, egressClientID, auth.StatusNettyOnline)
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	if online == nil || online.ClientEgressVersion < 1 {
-		return 0, false, nil
+		return 0, false, false, nil
 	}
-	return online.ClientEgressVersion, online.ClientEgressDomainTargets, nil
+	return online.ClientEgressVersion, online.ClientEgressDomainTargets, online.ClientEgressIPv6Targets, nil
 }
 
 // egressCapabilitiesFor reads what the client announced at login. A client with no online session,
@@ -621,7 +619,7 @@ func (s *Service) BuildEgressCatalog(ctx context.Context, account store.ClientAc
 			return nil, err
 		}
 		online := device != nil && device.Enabled
-		egressVersion, domainTargets, err := s.egressAnnouncementCurrent(ctx, account.TenantID, policy.EgressClientID)
+		egressVersion, domainTargets, ipv6Targets, err := s.egressAnnouncementCurrent(ctx, account.TenantID, policy.EgressClientID)
 		if err != nil {
 			return nil, err
 		}
@@ -632,10 +630,8 @@ func (s *Service) BuildEgressCatalog(ctx context.Context, account store.ClientAc
 			Scope:               policy.Scope,
 			Protocols:           egressProtocols(DecodeEgressDestinationRules(policy.DestinationRules, s.logger)),
 			DomainTargetCapable: domainTargets,
-			// Egresses declare IPv6 targets, but no consumer reads this yet: the consumer data plane
-			// carries IPv4 only. It is forwarded, as domainTargetCapable is, once that changes.
-			IPv6TargetCapable: false,
-			EgressVersion:     egressVersion,
+			IPv6TargetCapable:   ipv6Targets,
+			EgressVersion:       egressVersion,
 		})
 	}
 	return message, nil

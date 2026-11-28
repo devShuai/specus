@@ -29,6 +29,7 @@
     <Compile Include="../Specus.IntegrationTests/TransferAttachmentExpiryProof.cs" Link="TransferAttachmentExpiryProof.cs" />
     <Compile Include="../Specus.IntegrationTests/ManagementUserActorProviderProof.cs" Link="ManagementUserActorProviderProof.cs" />
     <Compile Include="../Specus.IntegrationTests/ClientStartupProviderProof.cs" Link="ClientStartupProviderProof.cs" />
+    <Compile Include="../Specus.IntegrationTests/PeerEgressSessionOrderDatabaseContract.cs" Link="PeerEgressSessionOrderDatabaseContract.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

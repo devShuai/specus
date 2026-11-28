@@ -73,6 +73,8 @@ PEER_MESH_API_TESTS := $(BUILD_DIR)/specus_c_peer_mesh_api_tests
 MANAGEMENT_OVERVIEW_TESTS := $(BUILD_DIR)/specus_c_management_overview_tests
 HTTP_WEBSOCKET_ROUTING_TESTS := $(BUILD_DIR)/specus_c_http_websocket_routing_tests
 STORAGE_TESTS := $(BUILD_DIR)/specus_c_storage_tests
+SESSION_ORDER_TESTS := $(BUILD_DIR)/specus_c_session_order_tests
+SESSION_SCOPE_TESTS := $(BUILD_DIR)/specus_c_session_scope_tests
 STUN_TURN_TESTS := $(BUILD_DIR)/specus_c_stun_turn_tests
 TLS_TRANSPORT_TESTS := $(BUILD_DIR)/specus_c_tls_transport_tests
 SEMANTIC_VERSION_TESTS := $(BUILD_DIR)/specus_c_semantic_version_tests
@@ -123,6 +125,8 @@ ALL_TESTS += $(PEER_OUTPUT_TESTS)
 CATALOG_SOURCE_E2E_TESTS := $(BUILD_DIR)/specus_c_catalog_source_e2e_tests
 CATALOG_SOURCE_BARRIER := $(BUILD_DIR)/libspecus_c_catalog_source_barrier.so
 ALL_TESTS += $(CATALOG_SOURCE_E2E_TESTS) $(CATALOG_SOURCE_BARRIER)
+TESTS += $(SESSION_ORDER_TESTS) $(SESSION_SCOPE_TESTS)
+ALL_TESTS += $(SESSION_ORDER_TESTS) $(SESSION_SCOPE_TESTS)
 
 .PHONY: all test release clean
 
@@ -296,6 +300,12 @@ $(HTTP_WEBSOCKET_ROUTING_TESTS): $(CORE_OBJS) tests/http_websocket_routing_tests
 
 $(STORAGE_TESTS): $(CORE_OBJS) tests/storage_tests.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/storage_tests.c $(CORE_OBJS) $(LDFLAGS) -o $@
+
+$(SESSION_ORDER_TESTS): $(CORE_OBJS) tests/session_order_tests.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/session_order_tests.c $(CORE_OBJS) $(LDFLAGS) -o $@
+
+$(SESSION_SCOPE_TESTS): $(CORE_OBJS) tests/session_order_tests.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DST_SESSION_ORDER_VECTOR_FILE='"../../../protocol/test-vectors/peer-egress-session-scope-v1.json"' -DST_SESSION_ORDER_EXPECTED_CASES=8U -DST_SESSION_SCOPE_NOCASE=1 tests/session_order_tests.c $(CORE_OBJS) $(LDFLAGS) -o $@
 
 $(STUN_TURN_TESTS): $(CORE_OBJS) tests/stun_turn_tests.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/stun_turn_tests.c $(CORE_OBJS) $(LDFLAGS) -o $@
