@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"net"
@@ -50,6 +51,57 @@ func newSignalShutdownApp(t *testing.T) (*App, context.CancelFunc, <-chan error,
 		t.Fatal("control channel never bound")
 	}
 	return app, cancel, done, cfg.ConnectionString
+}
+
+func TestRunReturnsBeforeContendedShutdownWriteAndCloseDrainsIt(t *testing.T) {
+	app, cancel, done, path := newSignalShutdownApp(t)
+	closed := false
+	t.Cleanup(func() {
+		cancel()
+		if !closed {
+			_ = app.Close()
+		}
+	})
+	ctx := t.Context()
+	id, err := app.DB().InsertConnectionRecord(ctx, store.ConnectionRecord{
+		ClientName: "shutdown-probe", Success: true, ConnectedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Close()
+	conn, err := blocker.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run waited for a shutdown write while another connection held the write lock")
+	}
+	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closed = true
+	record, err := reopenStoreAfterShutdown(t, path).GetConnectionRecord(ctx, id)
+	if err != nil || record == nil || record.DisconnectReason == nil || *record.DisconnectReason != store.ReasonServerShutdown {
+		t.Fatalf("Close did not drain shutdown audit: %+v, %v", record, err)
+	}
 }
 
 // This is the shape of a real SIGTERM: main's signal.NotifyContext cancels the context Run is

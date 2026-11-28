@@ -544,6 +544,18 @@ func (a *App) Run(ctx context.Context) error {
 	launch(a.api.HTTPShares().RunSweeper)
 	launch(a.api.HTTPShares().RunStreamWatch)
 	launch(func(ctx context.Context) { runArchive(ctx, a.db, a.logger, a.cfg.ConnectionRecord) })
+	// Run reports cancellation; Close waits for this and the other database writers.
+	// A busy SQLite file must not keep the caller from reaching orderly shutdown.
+	launch(func(ctx context.Context) {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if closed, err := a.db.CloseStaleOpenConnections(shutdownCtx, store.ReasonServerShutdown, time.Now()); err != nil {
+			a.logger.Warn("close open connections on shutdown failed", "err", err)
+		} else if closed > 0 {
+			a.logger.Info("closed open connections on shutdown", "count", closed, "reason", store.ReasonServerShutdown)
+		}
+	})
 
 	errc := make(chan error, 2)
 	launch(func(ctx context.Context) {
@@ -597,15 +609,6 @@ func (a *App) Run(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
-		// T-4：优雅关停时关闭所有 open 连接记录（SERVER_SHUTDOWN），
-		// 对齐 Java ConnectionRecordService.markAllOpenAsShutdownOnContextClose。
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if closed, err := a.db.CloseStaleOpenConnections(shutdownCtx, store.ReasonServerShutdown, time.Now()); err != nil {
-			a.logger.Warn("close open connections on shutdown failed", "err", err)
-		} else if closed > 0 {
-			a.logger.Info("closed open connections on shutdown", "count", closed, "reason", store.ReasonServerShutdown)
-		}
-		cancel()
 		return nil
 	case err := <-errc:
 		return err
