@@ -139,12 +139,43 @@ func (db *DB) MarkClientSessionOnline(ctx context.Context, id int64, status, cha
 	if id <= 0 {
 		return nil
 	}
+	_, err := db.markSessionOnline(ctx, db.sql, id, status, channelID, remoteAddress, when)
+	return err
+}
+
+func (db *DB) markSessionOnline(ctx context.Context, runner sqlRunner, id int64, status, channelID, remoteAddress string, when time.Time) (sql.Result, error) {
 	query := db.rebind(`UPDATE specus_client_session
 		SET status = ?, netty_connected_at = ?, disconnected_at = NULL, channel_id = ?, remote_address = ?
 		WHERE id = ?`)
-	_, err := db.sql.ExecContext(ctx, query, status, formatTime(when), nullableSessionText(channelID),
+	return runner.ExecContext(ctx, query, status, formatTime(when), nullableSessionText(channelID),
 		nullableSessionText(remoteAddress), id)
-	return err
+}
+
+var ErrMarkSessionOnline = errors.New("could not mark runtime session online")
+
+// Commit both halves before publishing the login to channel subscribers.
+func (db *DB) RecordOnlineControlLogin(ctx context.Context, record ConnectionRecord, sessionID int64, status, channelID, remote string) (int64, error) {
+	tx, err := db.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	result, err := db.markSessionOnline(ctx, tx, sessionID, status, channelID, remote, record.ConnectedAt)
+	if err != nil {
+		return 0, errors.Join(ErrMarkSessionOnline, err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil || rows != 1 {
+		return 0, errors.Join(ErrMarkSessionOnline, err)
+	}
+	id, err := db.insertConnectionRecord(ctx, tx, record)
+	if err != nil {
+		return 0, err
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 // MarkClientSessionDisconnected stamps a client runtime session as disconnected.

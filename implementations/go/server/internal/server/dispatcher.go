@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -436,6 +437,16 @@ func (d *Dispatcher) finishLogin(conn *control.Conn, request protocol.LoginReque
 			record.TenantID = result.Account.TenantID
 			record.ClientID = &result.Account.ID
 		}
+		if result.Success {
+			recordID, err = d.db.RecordOnlineControlLogin(ctx, record, result.Session.ID, auth.StatusNettyOnline, channelID, conn.RemoteAddress())
+			if errors.Is(err, store.ErrMarkSessionOnline) {
+				d.logger.Error("mark client session online failed", "channel", channelID, "client", clientName, "err", err)
+				result.Success = false
+				result.Reason = "保存客户端会话状态失败"
+				record.Success = false
+				conn.MarkReason(store.ReasonIOError)
+			}
+		}
 		if !result.Success {
 			now := time.Now()
 			record.DisconnectedAt = &now
@@ -445,8 +456,8 @@ func (d *Dispatcher) finishLogin(conn *control.Conn, request protocol.LoginReque
 				failure := result.Reason
 				record.FailureReason = &failure
 			}
+			recordID, err = d.db.InsertConnectionRecord(ctx, record)
 		}
-		recordID, err = d.db.InsertConnectionRecord(ctx, record)
 		if err != nil {
 			d.logger.Error("write connection record failed", "channel", conn.ChannelID(), "err", err)
 			conn.Close(store.ReasonIOError)
@@ -456,20 +467,7 @@ func (d *Dispatcher) finishLogin(conn *control.Conn, request protocol.LoginReque
 	}
 
 	if result.Success && !dataConnection {
-		now := time.Now()
-		if err := d.db.MarkClientSessionOnline(ctx, result.Session.ID, auth.StatusNettyOnline,
-			conn.ChannelID(), conn.RemoteAddress(), now); err != nil {
-			d.logger.Error("mark client session online failed", "channel", conn.ChannelID(),
-				"client", clientName, "err", err)
-			result.Success = false
-			result.Reason = "保存客户端会话状态失败"
-			record.DisconnectedAt = &now
-			reason := store.ReasonIOError
-			record.DisconnectReason = &reason
-			conn.MarkReason(store.ReasonIOError)
-		} else {
-			d.auth.MarkOnline(result.Session.ID)
-		}
+		d.auth.MarkOnline(result.Session.ID)
 	}
 
 	response := protocol.LoginResponse{ClientName: clientName, Success: result.Success}

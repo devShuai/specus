@@ -188,6 +188,10 @@ func (db *DB) CountConnectionsSince(ctx context.Context, clientID int64, since t
 
 // InsertConnectionRecord persists a login audit row and returns its generated id.
 func (db *DB) InsertConnectionRecord(ctx context.Context, record ConnectionRecord) (int64, error) {
+	return db.insertConnectionRecord(ctx, db.sql, record)
+}
+
+func (db *DB) insertConnectionRecord(ctx context.Context, runner sqlRunner, record ConnectionRecord) (int64, error) {
 	const cols = `(tenant_id, client_id, client_name, channel_id, remote_address, connected_at,
 		disconnected_at, success, failure_reason, disconnect_reason)`
 	const vals = `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -199,12 +203,12 @@ func (db *DB) InsertConnectionRecord(ctx context.Context, record ConnectionRecor
 	if db.dialect == DialectPostgres {
 		query := db.rebind(`INSERT INTO specus_connection_record ` + cols + ` VALUES ` + vals + ` RETURNING id`)
 		var id int64
-		if err := db.sql.QueryRowContext(ctx, query, args...).Scan(&id); err != nil {
+		if err := runner.QueryRowContext(ctx, query, args...).Scan(&id); err != nil {
 			return 0, err
 		}
 		return id, nil
 	}
-	result, err := db.sql.ExecContext(ctx, `INSERT INTO specus_connection_record `+cols+` VALUES `+vals, args...)
+	result, err := runner.ExecContext(ctx, `INSERT INTO specus_connection_record `+cols+` VALUES `+vals, args...)
 	if err != nil {
 		return 0, err
 	}
